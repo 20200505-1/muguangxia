@@ -1,4 +1,4 @@
-# Prepares the two patched Go modules (not shipped in the repo) under .forks/.
+﻿# Prepares the two patched Go modules (not shipped in the repo) under .forks/.
 # Requires: go on PATH, git on PATH.
 [CmdletBinding()]
 param()

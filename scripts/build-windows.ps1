@@ -1,4 +1,4 @@
-# Builds the Windows app the way MyGo ships it: GUI subsystem, embedded icon,
+﻿# Builds the Windows app the way MyGo ships it: GUI subsystem, embedded icon,
 # version info and manifest, with the mpv runtime next to the executable.
 #
 # A plain `go build` links Go's console subsystem instead, so the app opens a

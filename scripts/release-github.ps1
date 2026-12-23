@@ -1,4 +1,4 @@
-# 生成 GitHub Release 附件：update.json + 程序文件。
+﻿# 生成 GitHub Release 附件：update.json + 程序文件。
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.1 -NotesFile CHANGELOG.md
@@ -38,7 +38,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $buildOut 'Zhangping.exe'))) {
 
 if (-not $Notes) {
     if ($NotesFile -and (Test-Path -LiteralPath (Join-Path $root $NotesFile))) {
-        $text = Get-Content -LiteralPath (Join-Path $root $NotesFile) -Raw
+        $text = [System.IO.File]::ReadAllText((Join-Path $root $NotesFile), [System.Text.Encoding]::UTF8)
         if ($text -match "(?s)##\s*$([regex]::Escape($Version.TrimStart('v')))\s*\r?\n(.*?)(\r?\n##\s|\z)") {
             $Notes = $Matches[1].Trim()
         } else {
@@ -83,7 +83,7 @@ $utf8 = [System.Text.UTF8Encoding]::new($false)
 Write-Host "Release 附件已生成：$outDir"
 Get-ChildItem -LiteralPath $outDir | Select-Object Name, Length | Format-Table -AutoSize | Out-String | Write-Host
 
-$upload = Get-ChildItem -LiteralPath $outDir -File | ForEach-Object { '"' + $_.FullName + '"' } -join ' '
+$upload = ((Get-ChildItem -LiteralPath $outDir -File | ForEach-Object { '"' + $_.FullName + '"' }) -join ' ')
 if ($Publish) {
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
         throw '没有找到 gh CLI。请安装 GitHub CLI（https://cli.github.com/）并 gh auth login，或手动上传上面的附件。'
