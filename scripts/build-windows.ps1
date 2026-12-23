@@ -27,13 +27,24 @@ if ($LASTEXITCODE -ne 0 -or -not $mygoDir -or -not (Test-Path -LiteralPath (Join
 
 Push-Location $root
 try {
-    & go tool mygo build -platform windows/amd64 -skip-installer
+    # 先清掉旧的构建输出，避免上次构建残留（包括旧版打包器复制进去的资源）
+    # 被这一次的安装包一起收进去。用户数据在仓库根目录的 resources，不在这里。
+    if (Test-Path -LiteralPath $out) {
+        Remove-Item -LiteralPath $out -Recurse -Force
+    }
+    # 同时产出 Windows 安装包（muguangxia-setup-<版本>-amd64.exe），首次构建
+    # 会自动下载 NSIS；没有 NSIS 或离线时可用 mygo build 的 -skip-installer。
+    # mygo.json 的 resourcesExclude 排除了 resources 下的全部用户数据，
+    # 所以安装包只包含软件本体，不会打包直播源、影视源、网址或互传文件。
+    & go tool mygo build -platform windows/amd64
     if ($LASTEXITCODE -ne 0) { throw "mygo build failed with exit code $LASTEXITCODE" }
 
-    # The hand-built zhangping.exe at the repository root is what people double-click;
-    # keep it in step with the build instead of leaving a console-subsystem binary there.
-    foreach ($name in 'mpv-2.dll', 'icon.png') {
-        Copy-Item -LiteralPath (Join-Path $out $name) -Destination $root -Force
+    $exeName = '幕光匣.exe'
+    # Keep mpv-2.dll and icon.png at the repository root in step with the build;
+    # the hand-built exe people double-click is 幕光匣.exe now.
+    Copy-Item -LiteralPath (Join-Path $out 'mpv-2.dll') -Destination $root -Force
+    if (Test-Path -LiteralPath (Join-Path $out 'icon.png')) {
+        Copy-Item -LiteralPath (Join-Path $out 'icon.png') -Destination $root -Force
     }
     # The notice at the repo root is the source of truth; the bundler regenerates
     # a stock copy in $out, so overwrite it with ours for packaging/release.
@@ -41,9 +52,16 @@ try {
     if (Test-Path -LiteralPath $notice) {
         Copy-Item -LiteralPath $notice -Destination (Join-Path $out 'THIRD_PARTY_NOTICES.txt') -Force
     }
-    Copy-Item -LiteralPath (Join-Path $out 'Zhangping.exe') -Destination (Join-Path $root 'zhangping.exe') -Force
+    Copy-Item -LiteralPath (Join-Path $out $exeName) -Destination (Join-Path $root $exeName) -Force
+    # 旧文件名不再留在仓库根目录，避免误点旧入口。
+    foreach ($legacy in 'zhangping.exe', 'Zhangping.exe') {
+        $p = Join-Path $root $legacy
+        if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+    }
 
-    Write-Host "Built $out\Zhangping.exe (also $root\zhangping.exe)"
+    Write-Host "Built $out\$exeName (also $root\$exeName)"
+    $setup = Get-ChildItem -LiteralPath $out -File -Filter 'muguangxia-setup-*-amd64.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($setup) { Write-Host "Installer $($setup.FullName)" }
 }
 finally {
     Pop-Location

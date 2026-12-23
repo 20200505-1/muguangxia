@@ -340,6 +340,8 @@ func (a *app) close() {
 	// 关掉之后再删，免得删到正在写的分片文件。WebView2 的缓存要等它自己
 	// 收尾才解锁，所以启动时还会再清一次（cleanupAtStartup）。
 	a.cleanupOnExit()
+	// 后台自动下载好的更新，在正常退出后静默覆盖；下次启动就是新版本。
+	a.applyPendingUpdateOnExit()
 }
 
 func (a *app) openImportDialog() {

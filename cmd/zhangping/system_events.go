@@ -568,17 +568,18 @@ type deepLinkAction struct {
 	query string // search keyword for kind "search"
 }
 
-// parseDeepLink parses a zhangping:// URL. Supported forms:
+// parseDeepLink parses a muguangxia:// (or legacy zhangping://) URL. Supported forms:
 //
-//	zhangping://play?url=<url-encoded http(s) video/play URL>
-//	zhangping://search?wd=<keyword>
+//	muguangxia://play?url=<url-encoded http(s) video/play URL>
+//	muguangxia://search?wd=<keyword>
+//	zhangping://play?url=...  /  zhangping://search?wd=...
 //
 // Anything else (wrong scheme, unknown host, non-http(s) play URL) is
 // rejected: a link must never make the app open or execute arbitrary
 // content.
 func parseDeepLink(raw string) (deepLinkAction, bool) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "zhangping" {
+	if err != nil || (u.Scheme != "muguangxia" && u.Scheme != "zhangping") {
 		return deepLinkAction{}, false
 	}
 	switch u.Host {

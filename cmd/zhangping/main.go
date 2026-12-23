@@ -783,6 +783,10 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	// 旧版程序文件名 / 数据目录自动迁移：Zhangping.exe -> 幕光匣.exe，
+	// %APPDATA%\zhangping 等旧目录 -> %APPDATA%\幕光匣，并带走 WebView2 登录态。
+	migrateLegacyExecutable()
+	migrateBrandData()
 	// A portable folder installs itself on first launch: the data directory is
 	// linked to the resources next to the executable and the source paths are
 	// rewritten for this machine.
@@ -850,16 +854,12 @@ func main() {
 	mygo.NowPlaying.OnCommand(func(cmd mygo.MediaCommand, position time.Duration) {
 		a.handleMediaCommand(cmd, position)
 	})
-	// Claim the zhangping:// scheme for this install. It is declared in
-	// mygo.json (urlSchemes), so the built .app lists it in Info.plist
-	// and the Windows installer registers it; registering at launch
-	// makes zhangping the default handler for it.
-	// Development builds must not claim it: `mygo dev` runs a temporary
-	// executable, and registering would point zhangping:// at that instead
-	// of the installed app. The error is ignored: in `go run` there is
-	// no bundle to declare it, and the app still works without being
-	// the handler.
+	// Claim muguangxia:// (and the legacy zhangping://) scheme for this install.
+	// It is declared in mygo.json (urlSchemes), so the built .app lists it in
+	// Info.plist and the Windows installer registers it; registering at launch
+	// makes the app the default handler.
 	if !mygo.IsDev() {
+		_ = mygo.App.RegisterURLScheme("muguangxia")
 		_ = mygo.App.RegisterURLScheme("zhangping")
 	}
 	mygo.App.WhenReady(func() {
@@ -1017,6 +1017,7 @@ func (a *app) restoreStartupState(data *startupData) {
 	step("site-cleanup", a.restoreSiteCleanup)
 	step("auto-clean", func() { a.maybeAutoCleanSites(false) })
 	step("preferences", a.restorePreferences)
+	step("auto-update", a.startAutoUpdateWatcher)
 	step("clipboard", a.startClipboardWatch)
 	step("share", a.restoreShare)
 	step("remote", a.startRemoteServer)

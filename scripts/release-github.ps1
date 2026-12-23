@@ -13,6 +13,9 @@ param(
     [string]$NotesFile = '',
     [string]$Notes = '',
     [string]$Repo = '',
+    # 过渡版本用：把新版 exe 同时作为旧文件名放进清单，旧版 0.1.3 的更新白名单
+    # 只认 Zhangping.exe；0.1.3.1 启动后会自己迁移成 幕光匣.exe。
+    [string]$BridgeExeName = '',
     [switch]$SkipBuild,
     [switch]$Publish
 )
@@ -32,8 +35,9 @@ if (-not $SkipBuild) {
     & (Join-Path $PSScriptRoot 'build-windows.ps1')
     if ($LASTEXITCODE -ne 0) { throw "build-windows.ps1 failed with exit code $LASTEXITCODE" }
 }
-if (-not (Test-Path -LiteralPath (Join-Path $buildOut 'Zhangping.exe'))) {
-    throw "找不到 $buildOut\Zhangping.exe，先构建一次。"
+$exeName = '幕光匣.exe'
+if (-not (Test-Path -LiteralPath (Join-Path $buildOut $exeName))) {
+    throw "找不到 $buildOut\$exeName，先构建一次。"
 }
 
 if (-not $Notes) {
@@ -45,7 +49,7 @@ if (-not $Notes) {
             $Notes = $text.Trim()
         }
     }
-    if (-not $Notes) { $Notes = "掌屏 $Version" }
+    if (-not $Notes) { $Notes = "幕光匣 $Version" }
 }
 if ($Notes.Length -gt 4000) { $Notes = $Notes.Substring(0, 4000) + '…' }
 
@@ -55,21 +59,29 @@ New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 # 放进 Release 的程序文件。mpv-2.dll 没升级时允许不传，update.json 会按 sha256
 # 判断本地是否一致：一致就跳过不下载；新版 mpv 记得一起上传。
-$names = @('Zhangping.exe', 'mpv-2.dll', 'THIRD_PARTY_NOTICES.txt', 'icon.png')
+$manifestNames = @($exeName, 'mpv-2.dll', 'THIRD_PARTY_NOTICES.txt', 'icon.png')
 $files = @()
-foreach ($name in $names) {
-    $src = Join-Path $buildOut $name
+foreach ($manifestName in $manifestNames) {
+    $srcName = if ($manifestName -eq $exeName -and $BridgeExeName) { $exeName } else { $manifestName }
+    $src = Join-Path $buildOut $srcName
     if (-not (Test-Path -LiteralPath $src)) {
-        $src = Join-Path $root $name
+        $src = Join-Path $root $srcName
     }
     if (-not (Test-Path -LiteralPath $src)) {
-        if ($name -eq 'mpv-2.dll') { continue }
-        throw "缺少 $name，无法生成更新清单。"
+        if ($manifestName -eq 'mpv-2.dll') { continue }
+        throw "缺少 $manifestName，无法生成更新清单。"
     }
-    Copy-Item -LiteralPath $src -Destination (Join-Path $outDir $name) -Force
+    $destName = $manifestName
+    if ($manifestName -eq $exeName -and $BridgeExeName) { $destName = $BridgeExeName }
+    Copy-Item -LiteralPath $src -Destination (Join-Path $outDir $destName) -Force
     $hash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
     $size = (Get-Item -LiteralPath $src).Length
-    $files += [ordered]@{ name = $name; sha256 = $hash; size = $size }
+    $files += [ordered]@{ name = $destName; sha256 = $hash; size = $size }
+}
+if ($BridgeExeName) {
+    # 同时把新名字的 exe 放进附件，供新用户直接下载和安装包之外的绿色使用；
+    # 它不写进这次的 update.json，免得旧版 0.1.3 因为不认识新文件名而拒收。
+    Copy-Item -LiteralPath (Join-Path $buildOut $exeName) -Destination (Join-Path $outDir $exeName) -Force
 }
 
 $manifest = [ordered]@{
@@ -90,12 +102,18 @@ if ($Publish) {
     }
     $notePath = Join-Path $outDir 'notes.md'
     [System.IO.File]::WriteAllText($notePath, $Notes, $utf8)
-    & gh release create $tag $outDir\update.json $outDir\Zhangping.exe $outDir\mpv-2.dll $outDir\THIRD_PARTY_NOTICES.txt $outDir\icon.png `
-        --repo $Repo --title "掌屏 $Version" --notes-file $notePath
+    $uploadNames = @('update.json') + @($files | ForEach-Object { $_.name }) + @($exeName, 'mpv-2.dll', 'icon.png') | Select-Object -Unique
+    $uploadArgs = @()
+    foreach ($n in $uploadNames) {
+        $p = Join-Path $outDir $n
+        if (Test-Path -LiteralPath $p) { $uploadArgs += $p }
+    }
+    & gh release create $tag @uploadArgs `
+        --repo $Repo --title "幕光匣 $Version" --notes-file $notePath
     if ($LASTEXITCODE -ne 0) { throw "gh release create 失败：$LASTEXITCODE" }
     Remove-Item -LiteralPath $notePath -Force
 } else {
     Write-Host ''
     Write-Host "下一步（在 $Repo 创建 $tag Release 并上传这些附件；也可加 -Publish 自动执行）："
-    Write-Host "  gh release create $tag --repo $Repo --title `"掌屏 $Version`" --notes-file CHANGELOG.md $upload"
+    Write-Host "  gh release create $tag --repo $Repo --title `"幕光匣 $Version`" --notes-file CHANGELOG.md $upload"
 }

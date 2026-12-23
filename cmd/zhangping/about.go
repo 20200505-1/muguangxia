@@ -8,7 +8,7 @@ import (
 
 // appVersion 是幕光匣自己的版本号。跟上游 Xiaomu/小幕 的版本线无关：本项目是
 // 基于 MIT 许可的上游代码二次开发的自用版本，版本号从 0.1.x 重新起算。
-const appVersion = "0.1.3"
+const appVersion = "0.1.3.1"
 
 // githubRepo 是本项目发布「关于 / 检查更新」所指向的 GitHub 仓库（owner/repo）。
 // 换仓库只改这一处；Release 里放 update.json + 可执行文件即可被检查更新识别。
@@ -29,7 +29,7 @@ func githubDownloadPage() string {
 const languageMix = "Go 约 99% · JavaScript 约 0.6% · Shell / PowerShell / NSIS 约 0.3%"
 
 // aboutLicenseLine 是许可一行字。
-const aboutLicenseLine = "MIT License（Copyright (c) 2026 arixbit；Copyright (c) 2026 Zhangping contributors）"
+const aboutLicenseLine = "MIT License（Copyright (c) 2026 arixbit；Copyright (c) 2026 Muguangxia contributors）"
 
 type aboutCredit struct {
 	name string
@@ -54,6 +54,7 @@ var aboutAdvantages = []string{
 	"mpv 硬解播放，自动下一集、跳过片头片尾、弹幕、外挂字幕与画中画",
 	"直播线路按清晰度与延迟排序，失效自动换线；影视多源聚合搜索",
 	"手机扫码遥控、局域网互传文件，接收文件默认落在软件目录下的「互传文件」",
+	"自动检查并下载更新，退出时自动覆盖旧版本，程序和用户数据目录随新名称自动迁移",
 	"干净合规：软件本体不内置任何直播源、影视源与网址，全部由使用者自行配置",
 }
 

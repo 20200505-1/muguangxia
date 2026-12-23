@@ -38,6 +38,9 @@ func bootstrapInstall() {
 	}
 	dataDir = filepath.Clean(dataDir)
 	if dataDir == res || sameDir(dataDir, res) {
+		// 已经是指向 resources 的联接：每次启动顺手刷新桌面快捷方式，保证
+		// 程序改名成 幕光匣.exe 后旧快捷方式也会跟着换到新文件名。
+		ensureDesktopShortcut(exe, appDir)
 		return
 	}
 
@@ -206,7 +209,7 @@ func ensureDesktopShortcut(exe, appDir string) {
 		`$l.WorkingDirectory='` + strings.ReplaceAll(appDir, "'", "''") + `';` +
 		`$l.IconLocation='` + strings.ReplaceAll(exe, "'", "''") + `,0';` +
 		`$l.Save();` +
-		`$old=Join-Path $d '掌屏.lnk'; if(Test-Path -LiteralPath $old){Remove-Item -LiteralPath $old -Force}`
+		`foreach($n in @('掌屏.lnk','幕汐.lnk')){ $old=Join-Path $d $n; if(Test-Path -LiteralPath $old){Remove-Item -LiteralPath $old -Force} }`
 	cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = cmd.Run()

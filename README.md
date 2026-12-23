@@ -10,7 +10,7 @@
 
 **幕光匣不内置任何片源、直播源、影视源，也不预置网站网址**：片源和网站全部由使用者自己配置。本项目主要供作者本人和身边朋友自用，按 MIT 许可开源，欢迎参考，但请自备合规的片源。
 
-当前版本：**0.1.1**
+当前版本：**0.1.3.1**
 
 ## 功能
 
@@ -26,12 +26,13 @@
 ## 下载与更新
 
 - 安装包与增量更新清单只放在 GitHub Releases。
-- 设置页「检查更新」只下载和本地校验值不一致的文件（通常只有 `Zhangping.exe`），替换安装目录下的同名程序文件后自动重启。安装、升级都是覆盖安装，安装位置和主要文件不变。
+- 程序文件为 `幕光匣.exe`。设置页「检查更新」只下载和本地校验值不一致的文件，替换安装目录下的同名程序文件后自动重启（或退出时静默覆盖，下次启动生效）。安装、升级都是覆盖安装，安装位置和主要文件不变。
+- 设置页「检查更新」带「自动更新」开关（默认开启）：启动时自动检查并后台下载，退出软件时自动覆盖安装；关闭后只能手动检查。新安装包沿用原安装位置与升级标识，可直接覆盖旧版并清理旧程序名。
 - **直播源、影视源、网址、播放历史、互传文件等用户数据不在替换清单里**，更新与卸载都不会删除。
 
 ## 运行数据
 
-程序固定读写 `%APPDATA%\zhangping`（内部目录名保持不变以兼容旧数据；便携版会把它联接/复制到程序目录旁的 `resources`）。主要文件：
+程序固定读写 `%APPDATA%\幕光匣`（便携版会把它联接/复制到程序目录旁的 `resources`）。从旧版（`Zhangping.exe`、`%APPDATA%\zhangping` / `掌屏` 等）升级时会自动迁移旧程序文件名、旧数据目录和 WebView2 登录数据，原有数据保持不变。主要文件：
 
 | 文件 | 用途 |
 | --- | --- |
@@ -55,7 +56,7 @@ powershell -ExecutionPolicy Bypass -File scripts\prepare-forks.ps1
 ```
 
 ```powershell
-# Windows：产出 build\windows-amd64\Zhangping.exe 并复制到仓库根目录（缺 .forks 时自动先跑上一步）
+# Windows：产出 build\windows-amd64\幕光匣.exe 与安装包，并把 exe 复制到仓库根目录（缺 .forks 时自动先跑上一步）
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 ```
 
@@ -69,10 +70,10 @@ go tool mygo build -platform windows/amd64 -skip-installer       # 仅构建
 `scripts\release-github.ps1` 会在本地构建、生成 `update.json`（版本号、更新说明、每个文件的 sha256 与大小），并提示把附件上传到对应 tag 的 Release：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.1 -NotesFile CHANGELOG.md
+powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.3.1 -NotesFile CHANGELOG.md
 ```
 
-需要上传的 Release 附件：`update.json`、`Zhangping.exe`、`mpv-2.dll`（没变可以不带）、`THIRD_PARTY_NOTICES.txt`、`icon.png`，以及可选的全量安装包。客户端的更新地址由 `cmd/zhangping/about.go` 里的 `githubRepo` 决定。
+需要上传的 Release 附件：`update.json`、`幕光匣.exe`、`mpv-2.dll`（没变可以不带）、`THIRD_PARTY_NOTICES.txt`、`icon.png`，以及安装包 `muguangxia-setup-<版本>-amd64.exe`。从旧版 0.1.3 自动升级的过渡版本发布时，脚本加 `-BridgeExeName Zhangping.exe`，让旧客户端能先下到新版二进制，再由新版自己迁移成 `幕光匣.exe`。客户端的更新地址由 `cmd/zhangping/about.go` 里的 `githubRepo` 决定。
 
 ## 引用与许可
 

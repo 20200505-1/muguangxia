@@ -112,6 +112,8 @@ func regenerableRoots(dir string) []string {
 	if base := os.Getenv("APPDATA"); base != "" {
 		add(filepath.Join(base, "掌屏"))
 		add(filepath.Join(base, "小幕"))
+		add(filepath.Join(base, "zhangping"))
+		add(filepath.Join(base, "幕汐"))
 		add(filepath.Join(base, mygo.App.Name()))
 	}
 	if exe, err := os.Executable(); err == nil {
@@ -121,9 +123,8 @@ func regenerableRoots(dir string) []string {
 }
 
 // webViewRoots 同理：WebView2 的用户目录名字跟产品名走，历史上有
-// xiaomu / 小幕 / Zhangping / 掌屏 几种，干脆列出 %LOCALAPPDATA% 下名字
-// 带 zhangping、掌屏（或旧的 xiaomu、小幕）的目录逐个试——别人的
-// WebView2 目录一概不碰。
+// xiaomu / 小幕 / Zhangping / 掌屏 / 幕汐 / 幕光匣 几种，干脆列出
+// %LOCALAPPDATA% 下名字带这些的目录逐个试——别人的 WebView2 目录一概不碰。
 func webViewRoots() []string {
 	base := os.Getenv("LOCALAPPDATA")
 	if base == "" {
@@ -140,7 +141,9 @@ func webViewRoots() []string {
 		}
 		name := strings.ToLower(e.Name())
 		legacy := strings.Contains(name, "zhangping") || strings.Contains(name, "xiaomu")
-		if !legacy && !strings.Contains(e.Name(), "掌屏") && !strings.Contains(e.Name(), "小幕") {
+		cur := e.Name()
+		if !legacy && !strings.Contains(cur, "掌屏") && !strings.Contains(cur, "小幕") &&
+			!strings.Contains(cur, "幕光匣") && !strings.Contains(cur, "幕汐") {
 			continue
 		}
 		p := filepath.Join(base, e.Name(), "WebView2", "EBWebView")

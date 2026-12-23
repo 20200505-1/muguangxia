@@ -83,6 +83,10 @@ type playerPreferences struct {
 	// LocalSendOff 记住「附近的设备」被关掉过：关着就不监听 53317、也不
 	// 发组播，等用户想用再打开。默认是开着的，所以记的是「关」。
 	LocalSendOff bool `json:"localsend_off,omitempty"`
+
+	// AutoUpdateOff 记住「自动更新」被关掉过：默认开启（启动时自动检查并
+	// 下载新版本，退出软件时自动覆盖安装）。存反向字段让老配置默认落在「开」。
+	AutoUpdateOff bool `json:"auto_update_off,omitempty"`
 }
 
 func defaultPlayerPreferences() playerPreferences {

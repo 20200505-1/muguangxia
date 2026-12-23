@@ -25,7 +25,7 @@ import (
 // 更新说明、每个文件的 sha256 与大小），以及程序文件本身。客户端只拉这个
 // 清单，逐个比对本地文件的 sha256：一样的跳过，不一样的才下载，校验通过后
 // 由一个批处理脚本等进程退出再覆盖同目录同名文件，然后重启。用户数据
-// （resources / %APPDATA%\zhangping 下的直播源、影视源、网址、互传文件等）不在
+// （resources / %APPDATA%\幕光匣 下的直播源、影视源、网址、互传文件等）不在
 // 替换清单里，更新不会碰它们。
 
 type releaseFile struct {
@@ -43,6 +43,10 @@ type releaseManifest struct {
 // updateAllowedFiles 是更新清单允许覆盖的文件白名单。清单从网络来，不能
 // 让它写任意路径：只认安装目录下这几个程序文件，且名字必须完全相等。
 var updateAllowedFiles = map[string]bool{
+	"幕光匣.exe":               true,
+	// 旧版（0.1.3 及以前）的文件名保留在兼容清单里：0.1.3.1 的发布清单用
+	// 旧名字做过渡，旧客户端才能自动下载并覆盖成新版二进制，再由新版自己
+	// 迁移成 幕光匣.exe；更早的版本也仍能被这个版本接收。
 	"Zhangping.exe":           true,
 	"mpv-2.dll":               true,
 	"THIRD_PARTY_NOTICES.txt": true,
@@ -145,7 +149,7 @@ func fetchReleaseManifest(ctx context.Context, client *http.Client, url string) 
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "zhangping-updater")
+	req.Header.Set("User-Agent", "muguangxia-updater")
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
@@ -218,7 +222,7 @@ func downloadUpdateFile(ctx context.Context, client *http.Client, url, dest stri
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "zhangping-updater")
+	req.Header.Set("User-Agent", "muguangxia-updater")
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
@@ -281,7 +285,9 @@ func downloadUpdateFile(ctx context.Context, client *http.Client, url, dest stri
 }
 
 // writeApplyScript 写覆盖用的批处理：等当前进程（pid）退出后，把下好的临时
-// 文件逐个复制回安装目录并重启软件。脚本只碰清单里有的那几个文件名。
+// 文件逐个复制回安装目录。带参数 restart 时复制完立即重启软件；不带动参时
+// 只覆盖文件，下次启动就是新版本（供自动更新在退出时静默安装）。脚本只碰
+// 清单里有的那几个文件名。
 func writeApplyScript(tmpDir string, pid int, exePath string, names []string) (string, error) {
 	installDir := filepath.Dir(exePath)
 	var b strings.Builder
@@ -298,7 +304,7 @@ func writeApplyScript(tmpDir string, pid int, exePath string, names []string) (s
 		dst := filepath.Join(installDir, name)
 		fmt.Fprintf(&b, "copy /Y \"%s\" \"%s\" >nul\r\n", src, dst)
 	}
-	fmt.Fprintf(&b, "start \"\" \"%s\"\r\n", exePath)
+	fmt.Fprintf(&b, "if /I \"%%~1\"==\"restart\" start \"\" \"%s\"\r\n", exePath)
 	b.WriteString("del \"%~f0\" >nul 2>nul\r\n")
 	script := filepath.Join(tmpDir, fmt.Sprintf("apply-%d.cmd", pid))
 	if err := os.WriteFile(script, []byte(b.String()), 0o644); err != nil {
@@ -320,6 +326,10 @@ type appUpdateState struct {
 	ready    bool
 	script   string
 	exePath  string
+	// auto 表示这一轮是自动更新发起的：下载完不强制打断使用，退出时
+	// 静默覆盖安装；applying 防止「重启并更新」和退出安装重复启动脚本。
+	auto     bool
+	applying bool
 }
 
 // available 表示检查到了一个比当前新的版本。
@@ -335,13 +345,56 @@ func (a *app) postUpdate(fn func()) {
 	fn()
 }
 
-// startUpdateCheck 在后台拉 latest/update.json。
+// startUpdateCheck 在后台拉 latest/update.json（用户手动点检查更新）。
 func (a *app) startUpdateCheck() {
+	a.startUpdateCheckMode(false)
+}
+
+// startAutoUpdateWatcher 在启动后自动检查一次（4 秒后），之后每 6 小时再查；
+// 设置里关掉自动更新就不跑。自动模式发现新版本会直接后台下载，退出软件时
+// 静默覆盖安装，也可以随时点「重启并更新」立即生效。
+func (a *app) startAutoUpdateWatcher() {
+	if !a.persist || a.closed || a.preferences.AutoUpdateOff {
+		return
+	}
+	time.AfterFunc(4*time.Second, func() {
+		a.postUpdate(func() {
+			if a.closed || a.preferences.AutoUpdateOff {
+				return
+			}
+			if !a.update.busy && !a.update.checked && !a.update.ready {
+				a.startUpdateCheckMode(true)
+			}
+		})
+	})
+	go func() {
+		// 每 5 分钟醒一次：检查失败（比如开机时网络还没就绪）就下一次重试；
+		// 成功过则仍按 6 小时周期再看有没有新版本。
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		last := time.Now()
+		for range ticker.C {
+			a.postUpdate(func() {
+				if a.closed || a.preferences.AutoUpdateOff || a.update.busy || a.update.ready {
+					return
+				}
+				if a.update.err == "" && time.Since(last) < 6*time.Hour {
+					return
+				}
+				last = time.Now()
+				a.startUpdateCheckMode(true)
+			})
+		}
+	}()
+}
+
+func (a *app) startUpdateCheckMode(auto bool) {
 	st := &a.update
 	if st.busy {
 		return
 	}
 	st.busy = true
+	st.auto = auto && !a.preferences.AutoUpdateOff
 	st.err = ""
 	st.status = "正在检查更新…"
 	url := updateManifestURL()
@@ -363,8 +416,13 @@ func (a *app) startUpdateCheck() {
 			st.notes = m.Notes
 			st.ready = false
 			if versionNewer(m.Version, appVersion) {
-				st.status = "发现新版本 " + m.Version + "（当前 " + appVersion + "）"
 				a.availableUpdate = m.Version
+				if st.auto && !a.preferences.AutoUpdateOff {
+					st.status = "发现新版本 " + m.Version + "，正在自动下载…"
+					a.startUpdateDownloadMode(true)
+				} else {
+					st.status = "发现新版本 " + m.Version + "（当前 " + appVersion + "）"
+				}
 			} else {
 				st.status = "已是最新版本（" + appVersion + "）"
 				a.availableUpdate = ""
@@ -373,12 +431,17 @@ func (a *app) startUpdateCheck() {
 	}()
 }
 
-// startUpdateDownload 只下和本地不一致的文件，校验通过后进入「重启并更新」。
+// startUpdateDownload 只下和本地不一致的文件（手动点下载并更新）。
 func (a *app) startUpdateDownload() {
+	a.startUpdateDownloadMode(false)
+}
+
+func (a *app) startUpdateDownloadMode(auto bool) {
 	st := &a.update
 	if st.busy || !st.available() {
 		return
 	}
+	st.auto = auto && !a.preferences.AutoUpdateOff
 	m := *st.manifest
 	exe, err := os.Executable()
 	if err != nil {
@@ -390,7 +453,7 @@ func (a *app) startUpdateDownload() {
 	st.status = "正在准备更新…"
 	st.progress = 0
 	client := updateHTTPClient
-	tmpDir := filepath.Join(os.TempDir(), "zhangping-update-"+strings.TrimPrefix(m.Version, "v"))
+	tmpDir := filepath.Join(os.TempDir(), "muguangxia-update-"+strings.TrimPrefix(m.Version, "v"))
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 		defer cancel()
@@ -453,7 +516,11 @@ func (a *app) startUpdateDownload() {
 			st.exePath = exe
 			st.progress = 1
 			st.ready = true
-			st.status = "已下载并校验 " + m.Version + "，替换 " + strings.Join(names, "、") + "；点「重启并更新」后生效。"
+			if st.auto && !a.preferences.AutoUpdateOff {
+				st.status = "已自动下载并校验 " + m.Version + "，退出软件时会自动覆盖安装；也可点「重启并更新」。"
+			} else {
+				st.status = "已下载并校验 " + m.Version + "，替换 " + strings.Join(names, "、") + "；点「重启并更新」后生效。"
+			}
 		})
 	}()
 }
@@ -461,10 +528,12 @@ func (a *app) startUpdateDownload() {
 // applyUpdateAndRestart 启动覆盖脚本并关闭窗口；进程退出后脚本复制文件并重启。
 func (a *app) applyUpdateAndRestart() {
 	st := &a.update
-	if !st.ready || st.script == "" {
+	if !st.ready || st.script == "" || st.applying {
 		return
 	}
-	if err := startApplyScript(st.script); err != nil {
+	st.applying = true
+	if err := startApplyScript(st.script, true); err != nil {
+		st.applying = false
 		st.err = err.Error()
 		return
 	}
@@ -473,16 +542,57 @@ func (a *app) applyUpdateAndRestart() {
 	}
 }
 
+// applyPendingUpdateOnExit 在正常退出时把已经下载校验好的更新交给脚本：
+// 等本进程退出后只覆盖文件不重启，下次打开就是新版本。完全静默，不打断
+// 当前使用。
+func (a *app) applyPendingUpdateOnExit() {
+	st := &a.update
+	if st.applying || !st.ready || st.script == "" {
+		return
+	}
+	if err := startApplyScript(st.script, false); err == nil {
+		st.applying = true
+	}
+}
+
 // settingsUpdateCard 是设置页的「检查更新」卡片。
 func (a *app) settingsUpdateCard(c *ui.Context, p appPalette) {
 	st := &a.update
-	settingsCard(c, p, "检查更新", "新版本只替换有变化的程序文件；直播源、影视源、网址和互传文件都不会被改动。", func() {
+	settingsCard(c, p, "检查更新", "新版本只替换有变化的程序文件；直播源、影视源、网址和互传文件都不会被改动。程序文件名与用户数据目录会自动迁移到新名称。", func() {
+		autoOn := !a.preferences.AutoUpdateOff
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, "自动更新").FontSize(13.5).Bold()
+				ui.Text(c, "启动时自动检查并在后台下载新版本，退出软件时自动覆盖安装；关闭后只能手动检查。").FontSize(11.5).TextColor(p.textFaint).Wrap()
+			})
+			if ui.Switch(c, &autoOn).Label("自动更新").Changed() {
+				a.preferences.AutoUpdateOff = !autoOn
+				if err := a.savePreferences(); err != nil {
+					a.preferences.AutoUpdateOff = autoOn
+					st.err = "保存自动更新设置失败：" + err.Error()
+				} else {
+					st.err = ""
+					if autoOn && !st.busy {
+						if st.available() && !st.ready {
+							a.startUpdateDownloadMode(true)
+						} else if !st.checked {
+							a.startUpdateCheckMode(true)
+						}
+					}
+				}
+			}
+		})
+		ui.Divider(c).FillWidth()
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, "当前版本 "+appVersion+" · "+runtime.GOOS+"/"+runtime.GOARCH).FontSize(13.5).Bold()
 				hint := st.status
 				if hint == "" {
-					hint = "点右边检查 GitHub 发布页有没有新版本"
+					if !a.preferences.AutoUpdateOff {
+						hint = "启动时会自动检查并下载更新，退出时自动覆盖安装"
+					} else {
+						hint = "点右边检查 GitHub 发布页有没有新版本"
+					}
 				}
 				if st.err != "" {
 					hint = st.err

@@ -1,8 +1,8 @@
 /build/
 /dist/
 # Copied next to the executable by scripts/build-windows.ps1.
+
 /mpv-2.dll
-/icon.png
 /.mygo/
 /.forks/
 /.idea/
