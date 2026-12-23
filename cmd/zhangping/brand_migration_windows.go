@@ -82,6 +82,8 @@ func copyRunningExe(src, target string) error {
 func relaunchAfterRemovingOld(oldExe, newExe string, pid int, args []string) error {
 	var b strings.Builder
 	b.WriteString("@echo off\r\n")
+	// 新版程序名和用户目录可能含中文，批处理按 UTF-8 执行才不会乱码。
+	b.WriteString("chcp 65001 >nul\r\n")
 	b.WriteString("setlocal\r\n")
 	b.WriteString(":wait\r\n")
 	fmt.Fprintf(&b, "tasklist /FI \"PID eq %d\" 2>nul | find \"%d\" >nul\r\n", pid, pid)

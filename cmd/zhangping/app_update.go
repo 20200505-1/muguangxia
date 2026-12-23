@@ -307,6 +307,8 @@ func writeApplyScript(tmpDir string, pid int, exePath string, names []string) (s
 	installDir := filepath.Dir(exePath)
 	var b strings.Builder
 	b.WriteString("@echo off\r\n")
+	// 安装目录或 幕光匣.exe 含中文，批处理统一按 UTF-8 解析路径。
+	b.WriteString("chcp 65001 >nul\r\n")
 	b.WriteString("setlocal\r\n")
 	b.WriteString(":wait\r\n")
 	fmt.Fprintf(&b, "tasklist /FI \"PID eq %d\" 2>nul | find \"%d\" >nul\r\n", pid, pid)
