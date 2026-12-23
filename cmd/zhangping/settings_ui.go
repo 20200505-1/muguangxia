@@ -93,13 +93,13 @@ func (a *app) settingsView(c *ui.Context) {
 }
 
 // settingsShareCardLink 是分享卡片二维码的落点：网盘分享来的片子自动用那条分享
-// 链接、磁力任务来的用磁力，剩下这类普通源才扫这里填的下载页。
+// 链接、磁力任务来的用磁力，剩下这类普通源扫这里填的下载页；留空则用掌屏自己的下载页。
 func (a *app) settingsShareCardLink(c *ui.Context, p appPalette) {
 	settingsCard(c, p, "分享卡片 · 二维码", "详情页/播放器点「分享」生成的卡片，二维码扫出来是下载页；网盘转存来的片子会自动换成那条分享链接，磁力任务来的换成磁力。", func() {
 		before := a.preferences.SharePage
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.TextInput(c, &a.preferences.SharePage).Label("下载页链接").
-				Placeholder("https://… 留空则扫 GitHub 项目页").
+				Placeholder("https://… 留空默认扫掌屏 GitHub 下载页").
 				FillWidth().Height(38).Submitted()
 		})
 		if strings.TrimSpace(a.preferences.SharePage) != before {
@@ -107,7 +107,7 @@ func (a *app) settingsShareCardLink(c *ui.Context, p appPalette) {
 				ui.Text(c, "保存失败："+err.Error()).FontSize(11.5).TextColor(p.textFaint)
 			}
 		}
-		ui.Text(c, "只认 http/https 地址；填了之后所有非网盘、非磁力的片子都扫它。").
+		ui.Text(c, "只认 http/https 地址；留空时默认指向掌屏自己的 GitHub 下载页，填了之后所有非网盘、非磁力的片子都扫它。").
 			FontSize(11.5).TextColor(p.textFaint)
 	})
 }

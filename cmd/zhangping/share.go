@@ -115,7 +115,7 @@ func shareQRBitmapFor(payload string) (*ui.Bitmap, error) {
 //  1. 线路 ID 本身就是网盘分享链接（网盘转存的片子）→ 扫码转存
 //  2. 下载任务里同名的是磁力 → 扫码获取
 //  3. 其余（采集站直链、直播、本地文件、SMB、WebDAV）→ 设置里填的下载页
-//  4. 设置没填 → 不放二维码
+//  4. 设置没填 → 默认指向本软件自己的 GitHub 下载页
 func (a *app) shareCardTarget() shareTarget {
 	if t := a.title; t != nil && t.detail != nil {
 		for _, src := range t.detail.Sources {
@@ -140,7 +140,7 @@ func (a *app) shareCardTarget() shareTarget {
 	if page := strings.TrimSpace(a.preferences.SharePage); page != "" {
 		return shareTarget{payload: page, hint: "扫码下载"}
 	}
-	return shareTarget{}
+	return shareTarget{payload: githubDownloadPage(), hint: "扫码下载"}
 }
 
 // magnetForShare 在下载任务里找跟当前片子同名的磁力链接。

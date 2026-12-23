@@ -6,9 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// appVersion 是掌屏自己的版本号。跟上游 Xioamu/小幕 的版本线无关：本项目是
+// appVersion 是掌屏自己的版本号。跟上游 Xiaomu/小幕 的版本线无关：本项目是
 // 基于 MIT 许可的上游代码二次开发的自用版本，版本号从 0.1.x 重新起算。
-const appVersion = "0.1.1"
+const appVersion = "0.1.2"
 
 // githubRepo 是本项目发布「关于 / 检查更新」所指向的 GitHub 仓库（owner/repo）。
 // 换仓库只改这一处；Release 里放 update.json + 可执行文件即可被检查更新识别。
@@ -17,6 +17,11 @@ const githubRepo = "20200505-1/zhangping"
 // githubReleasePage 是「关于」里显示的项目主页。
 func githubReleasePage() string {
 	return "https://github.com/" + githubRepo
+}
+
+// githubDownloadPage 是分享卡片二维码默认指向的软件下载页（最新 Release）。
+func githubDownloadPage() string {
+	return "https://github.com/" + githubRepo + "/releases/latest"
 }
 
 // languageMix 是仓库源码按字节统计的语言成分，写死在界面里省得运行时去扫目录。
