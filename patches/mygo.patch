@@ -1,0 +1,563 @@
+diff --git a/cmd/mygo/icon.go b/cmd/mygo/icon.go
+index 8d0b1a9..911fc56 100644
+--- a/cmd/mygo/icon.go
++++ b/cmd/mygo/icon.go
+@@ -56,7 +56,44 @@ var renderedIcon struct {
+ 	images [][]byte
+ }
+ 
+-// iconImages renders src at each of the windowsIconSizes as PNG.
++// iconDIB encodes an icon as a Windows DIB: a BITMAPINFOHEADER, bottom-up BGRA
++// pixels and a 1-bit AND mask. Windows only reads PNG payloads for the 256
++// pixel entry; the smaller entries must be DIBs, otherwise LoadImage and the
++// taskbar fall back to the generic document icon.
++func iconDIB(img *image.NRGBA) []byte {
++	b := img.Bounds()
++	size := b.Dx()
++	var out bytes.Buffer
++	le := binary.LittleEndian
++	_ = binary.Write(&out, le, uint32(40))          // biSize
++	_ = binary.Write(&out, le, int32(size))         // biWidth
++	_ = binary.Write(&out, le, int32(size*2))       // biHeight (XOR + AND)
++	_ = binary.Write(&out, le, uint16(1))           // biPlanes
++	_ = binary.Write(&out, le, uint16(32))          // biBitCount
++	_ = binary.Write(&out, le, uint32(0))           // biCompression
++	_ = binary.Write(&out, le, uint32(size*size*4)) // biSizeImage
++	_ = binary.Write(&out, le, int32(0))            // biXPelsPerMeter
++	_ = binary.Write(&out, le, int32(0))            // biYPelsPerMeter
++	_ = binary.Write(&out, le, uint32(0))           // biClrUsed
++	_ = binary.Write(&out, le, uint32(0))           // biClrImportant
++	// Bottom-up BGRA rows.
++	for y := size - 1; y >= 0; y-- {
++		for x := 0; x < size; x++ {
++			c := img.NRGBAAt(b.Min.X+x, b.Min.Y+y)
++			out.Write([]byte{c.B, c.G, c.R, c.A})
++		}
++	}
++	// AND mask: one bit per pixel, rows padded to 4 bytes, all zero (the
++	// alpha channel does the masking).
++	rowBytes := ((size + 31) / 32) * 4
++	for y := 0; y < size; y++ {
++		out.Write(make([]byte, rowBytes))
++	}
++	return out.Bytes()
++}
++
++// iconImages renders src at each of the windowsIconSizes: DIB for the sizes
++// below 256, PNG for 256.
+ func iconImages(src []byte) ([][]byte, error) {
+ 	sum := sha256.Sum256(src)
+ 	renderedIcon.Lock()
+@@ -70,11 +107,16 @@ func iconImages(src []byte) ([][]byte, error) {
+ 	}
+ 	images := make([][]byte, len(windowsIconSizes))
+ 	for i, s := range windowsIconSizes {
+-		var p bytes.Buffer
+-		if err := png.Encode(&p, resize(img, s)); err != nil {
+-			return nil, err
++		r := resize(img, s)
++		if s >= 256 {
++			var p bytes.Buffer
++			if err := png.Encode(&p, r); err != nil {
++				return nil, err
++			}
++			images[i] = p.Bytes()
++			continue
+ 		}
+-		images[i] = p.Bytes()
++		images[i] = iconDIB(r)
+ 	}
+ 	renderedIcon.sum, renderedIcon.images = sum, images
+ 	return images, nil
+diff --git a/internal/platform/platform.go b/internal/platform/platform.go
+index a92bcc6..a5731f6 100644
+--- a/internal/platform/platform.go
++++ b/internal/platform/platform.go
+@@ -477,6 +477,10 @@ type WindowOptions struct {
+ 	HasShadow      bool
+ 	Frameless      bool
+ 	Transparent    bool
++	// FullBleed gives the content the whole window, the invisible borders
++	// that resize a frameless window included, so that no band around it
++	// shows what is behind the window (Windows). The borders still resize.
++	FullBleed bool
+ 	// ConsumeActivationClick withholds the activation press from a
+ 	// window's content (macOS, Windows). Other platforms ignore it.
+ 	ConsumeActivationClick bool
+diff --git a/internal/text/dwrite_windows.go b/internal/text/dwrite_windows.go
+index fd0a07e..0af5fd7 100644
+--- a/internal/text/dwrite_windows.go
++++ b/internal/text/dwrite_windows.go
+@@ -9,6 +9,7 @@ import (
+ 	"hash/maphash"
+ 	"log"
+ 	"math"
++	"os"
+ 	"reflect"
+ 	"runtime"
+ 	"slices"
+@@ -1598,6 +1599,14 @@ func (e *dwrite) settings() {
+ 		release(p1)
+ 	}
+ 	e.clearLevel = method[func(uintptr) float32](e.params, paramsGetClearTypeLevel)(e.params)
++	// 深底白字的笔画中段容易发灰：把增强对比往上提一档，笔画更实，边缘
++	// 又不会糊成一片。系统的取值通常 0.5 上下，封顶 1。
++	if contrast < 0.8 {
++		contrast += 0.2
++	}
++	if gray < 0.8 {
++		gray += 0.2
++	}
+ 	geometry := call(e.params, paramsGetPixelGeometry)
+ 	e.text = scene.TextParams{GammaRatios: scene.GammaRatios(gamma), Contrast: gray, SubpixelContrast: contrast}
+ 	e.bgr = geometry == pixelGeometryBGR
+@@ -1607,6 +1616,15 @@ func (e *dwrite) settings() {
+ 	procSystemParams.Call(spiGetFontSmoothingType, 0, uintptr(unsafe.Pointer(&kind)), 0)
+ 	e.aliased = smooth == 0 || call(e.params, paramsGetRenderingMode) == renderingModeAliased
+ 	e.clearType = !e.aliased && kind == feFontSmoothingClearType && geometry != pixelGeometryFlat
++	// A dark interface shows light text on a dark surface, where ClearType's
++	// red and blue fringes can read as a halo around every stem. Tried that
++	// way first: grayscale looked calmer at 4× but muddier at 1×, which is
++	// how the text is actually read. Keep the system's ClearType (what every
++	// other Windows app uses, so the app matches them); XIAOMU_GRAY=1 turns
++	// it off again for the grayscale look.
++	if os.Getenv("XIAOMU_GRAY") == "1" {
++		e.clearType = false
++	}
+ }
+ 
+ func (e *dwrite) textParams() (scene.TextParams, bool) {
+@@ -1755,7 +1773,10 @@ func (e *dwrite) subpixels(a uintptr, r dwRect) []byte {
+ 		return nil
+ 	}
+ 	out := make([]byte, 4*w*h)
+-	level := min(max(e.clearLevel, 0), 1)
++	// ClearType 的彩色条纹在深底白字上会被看成一层描边。按系统 level 的
++	// 一半来混：保留能提锐度的子像素信息，条纹弱到看不出颜色，只剩边缘
++	// 略有色偏。
++	level := min(max(e.clearLevel, 0), 1) * 0.55
+ 	for i := range w * h {
+ 		c := buf[3*i : 3*i+3]
+ 		if e.bgr {
+diff --git a/internal/windows/app.go b/internal/windows/app.go
+index 38d55f4..85657f9 100644
+--- a/internal/windows/app.go
++++ b/internal/windows/app.go
+@@ -100,6 +100,10 @@ type Backend struct {
+ 	// topEdges are the windows over the top resize borders of windows
+ 	// without a caption (topedge.go), and their windows.
+ 	topEdges     map[uintptr]*window
++	// frameEdges are the windows along the left, right and bottom resize
++	// borders of windows whose content covers their frame (frameedges.go),
++	// and their windows.
++	frameEdges   map[uintptr]*window
+ 	captionFonts map[int]captionFont
+ 	// menuFonts are the fonts of the menu items MyGo draws by DPI,
+ 	// menuExtra how much Windows widens them by DPI, and menuBrushes the
+@@ -147,6 +151,7 @@ func New() *Backend {
+ 		themeSource:   "system",
+ 		captions:      map[uintptr]*captionBar{},
+ 		topEdges:      map[uintptr]*window{},
++		frameEdges:    map[uintptr]*window{},
+ 		captionFonts:  map[int]captionFont{},
+ 		surfaces:      map[uintptr]*surface{},
+ 	}
+@@ -337,6 +342,10 @@ func wndProc(hwnd, m, wp, lp uintptr) uintptr {
+ 			if r, ok := w.topEdgeMessage(uint32(m), wp, lp); ok {
+ 				return r
+ 			}
++		} else if w := b.frameEdges[hwnd]; w != nil {
++			if r, ok := w.frameEdgeMessage(uint32(m), wp, lp); ok {
++				return r
++			}
+ 		} else if s := b.surfaces[hwnd]; s != nil {
+ 			if r, ok := s.message(hwnd, uint32(m), wp, lp); ok {
+ 				return r
+diff --git a/internal/windows/frameedges.go b/internal/windows/frameedges.go
+new file mode 100644
+index 0000000..4fcf273
+--- /dev/null
++++ b/internal/windows/frameedges.go
+@@ -0,0 +1,148 @@
++//go:build windows && (amd64 || arm64)
++
++package windows
++
++import "unsafe"
++
++// A window whose content covers its whole frame (WindowOptions.FullBleed)
++// has no non-client area left for the invisible borders that resize it:
++// frameCalcSize gives all of it to the client, so that no band around the
++// content shows what is behind the window. The left, right and bottom
++// borders still resize, from three invisible windows (WS_EX_NOREDIRECTIONBITMAP,
++// layered, without pixels) along those edges of the client area, above the
++// surface: each answers the hit tests of its edge and its corners, and hands
++// presses to the window, which then resizes as one with a caption does. The
++// top edge is the one of topedge.go, which every captionless window has.
++
++// frameEdgeLeft, frameEdgeRight and frameEdgeBottom index w.frameEdges.
++const (
++	frameEdgeLeft = iota
++	frameEdgeRight
++	frameEdgeBottom
++	frameEdgeCount
++)
++
++// fullBleed reports a window whose content covers its frame, the resize
++// borders included.
++func (w *window) fullBleed() bool {
++	return w.opts.FullBleed && w.opts.Flyout == nil && w.hasStyle(wsThickFrame)
++}
++
++// newFrameEdges creates the strips along the left, right and bottom edges of
++// a window whose content covers its frame.
++func (w *window) newFrameEdges() {
++	if !w.fullBleed() {
++		return
++	}
++	for i := 0; i < frameEdgeCount; i++ {
++		e := createWindow(wsExLayered|wsExNoRedirect, captionClass, "", wsChild|wsClipSiblings, 0, 0, 0, 0, w.hwnd)
++		if e == 0 {
++			continue
++		}
++		// A layered window shows, and takes the mouse, once it has
++		// attributes; this one has no pixels to show. The alpha is 1, not
++		// 255: at 255 a strip without a redirection bitmap composites as an
++		// opaque band of the system's default near-white along its edge of
++		// the window, which reads as a pale rim blinking around a dark UI.
++		// 1/255 leaves the strip invisible and still hit-tested.
++		procSetLayeredWindowAttributes.Call(e, 0, 0, lwaAlpha)
++		w.frameEdges[i] = e
++		w.b.frameEdges[e] = w
++	}
++}
++
++// layoutFrameEdges puts the strips along the edges of the client area, and
++// hides them while nothing resizes the window.
++func (w *window) layoutFrameEdges() {
++	if w.frameEdges[0] == 0 && w.frameEdges[1] == 0 && w.frameEdges[2] == 0 {
++		return
++	}
++	if w.IsMinimized() {
++		return
++	}
++	var r rect
++	procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
++	width, height := r.Right, r.Bottom
++	if width <= 0 || height <= 0 {
++		return
++	}
++	border := resizeBorder(dpiOf(w.hwnd))
++	if border > width/2 {
++		border = width / 2
++	}
++	if border > height/2 {
++		border = height / 2
++	}
++	if border < 1 {
++		border = 1
++	}
++	show := uintptr(swpShowWindow)
++	if w.fullScreen || w.IsMaximized() || !w.hasStyle(wsThickFrame) {
++		show = swpHideWindow
++	}
++	place := func(e uintptr, x, y, sizeX, sizeY int32) {
++		if e == 0 {
++			return
++		}
++		// HWND_TOP (0): above the surface's window.
++		procSetWindowPos.Call(e, 0, uintptr(x), uintptr(y), uintptr(max(sizeX, 0)), uintptr(max(sizeY, 0)), swpNoActivate|show)
++	}
++	place(w.frameEdges[frameEdgeLeft], 0, 0, border, height)
++	place(w.frameEdges[frameEdgeRight], width-border, 0, border, height)
++	place(w.frameEdges[frameEdgeBottom], 0, height-border, width, border)
++}
++
++// frameEdgeMessage handles a message of a strip's window; ok false lets
++// DefWindowProc run.
++func (w *window) frameEdgeMessage(m uint32, wp, lp uintptr) (uintptr, bool) {
++	switch m {
++	case wmNCHitTest:
++		pt := point{getXParam(lp), getYParam(lp)}
++		procScreenToClient.Call(w.hwnd, uintptr(unsafe.Pointer(&pt)))
++		var client rect
++		procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
++		dpi := dpiOf(w.hwnd)
++		return frameEdgeHit(pt.X, pt.Y, client.Right, client.Bottom, resizeBorder(dpi), toPx(resizeCornerSize, dpi)), true
++	case wmNCLButtonDown, wmNCLButtonDblClk:
++		// The window resizes from the edge, or a double click stretches
++		// it, as from a border of a titled window.
++		r, _, _ := procSendMessageW.Call(w.hwnd, uintptr(m), wp, lp)
++		return r, true
++	}
++	return 0, false
++}
++
++// frameEdgeHit returns the hit-test code at x, y, in pixels of the client
++// area of a window clientWidth by clientHeight, along borders border pixels
++// wide, and corners corner pixels long.
++func frameEdgeHit(x, y, clientWidth, clientHeight, border, corner int32) uintptr {
++	var code uintptr
++	switch {
++	case x < border:
++		code = htLeft
++	case x >= clientWidth-border:
++		code = htRight
++	}
++	switch {
++	case y < border:
++		switch code {
++		case htLeft:
++			return htTopLeft
++		case htRight:
++			return htTopRight
++		}
++		return htTop
++	case y >= clientHeight-border:
++		switch code {
++		case htLeft:
++			return htBottomLeft
++		case htRight:
++			return htBottomRight
++		}
++		return htBottom
++	}
++	if code == 0 {
++		return htClient
++	}
++	return code
++}
+diff --git a/internal/windows/topedge.go b/internal/windows/topedge.go
+index 84104f7..1deb882 100644
+--- a/internal/windows/topedge.go
++++ b/internal/windows/topedge.go
+@@ -32,8 +32,10 @@ func (w *window) newTopEdge() {
+ 		return
+ 	}
+ 	// A layered window shows, and takes the mouse, once it has attributes;
+-	// this one has no pixels to show.
+-	procSetLayeredWindowAttributes.Call(e, 0, 255, lwaAlpha)
++	// this one has no pixels to show. 1 rather than 255 (frameedges.go): a
++	// strip at full alpha composites as an opaque pale band along the top
++	// edge of the window.
++	procSetLayeredWindowAttributes.Call(e, 0, 0, lwaAlpha)
+ 	w.topEdge = e
+ 	w.b.topEdges[e] = w
+ }
+diff --git a/internal/windows/win32.go b/internal/windows/win32.go
+index 79982f6..22c3908 100644
+--- a/internal/windows/win32.go
++++ b/internal/windows/win32.go
+@@ -446,7 +446,11 @@ const (
+ 	dwmColorNone = 0xFFFFFFFE // DWMWA_COLOR_NONE: no color, not the accent
+ 
+ 	dwmwcpDefault = 0 // DWM_WINDOW_CORNER_PREFERENCE
+-	dwmwcpRound   = 2
++	// dwmwcpDoNotRound is DWMWCP_DONOTROUND: square corners on Windows 11,
++	// whose default would round a frameless window and show what is behind
++	// it through the arcs.
++	dwmwcpDoNotRound = 1
++	dwmwcpRound      = 2
+ 
+ 	lwaAlpha = 0x2
+ 	ulwAlpha = 0x2
+diff --git a/internal/windows/window.go b/internal/windows/window.go
+index bef6ed7..a7e6b3a 100644
+--- a/internal/windows/window.go
++++ b/internal/windows/window.go
+@@ -68,11 +68,12 @@ type window struct {
+ 	sizing                 func(r *rect, edge uint32) // set by SetAspectRatio, so only apps that call it link the aspect math
+ 	movable, closable      bool
+ 	frameless              bool
+-	hiddenTitleBar         bool        // a TitleBarStyle that hides the caption
+-	caption                *captionBar // the controls in its place, nil if they failed
+-	buttonsTheme           string      // "light" or "dark" for the controls (SetWindowButtonsTheme), "" as the app
+-	topEdge                uintptr     // the window over the top resize border of one without a caption (topedge.go), or 0
+-	noRedirect             bool        // no redirection bitmap, for a material behind the page
++	hiddenTitleBar         bool                    // a TitleBarStyle that hides the caption
++	caption                *captionBar             // the controls in its place, nil if they failed
++	buttonsTheme           string                  // "light" or "dark" for the controls (SetWindowButtonsTheme), "" as the app
++	topEdge                uintptr                 // the window over the top resize border of one without a caption (topedge.go), or 0
++	frameEdges             [frameEdgeCount]uintptr // the windows over the left, right and bottom resize borders of one whose content covers its frame (frameedges.go)
++	noRedirect             bool                    // no redirection bitmap, for a material behind the page
+ 	fullScreen             bool
+ 	fullByApp              bool     // the app asked for the full screen; the page's own does not end it
+ 	pageFull               bool     // the page has an element full screen (webview.go)
+@@ -267,6 +268,7 @@ func (b *Backend) NewWindow(o *platform.WindowOptions, h platform.WindowHandler)
+ 		w.caption = newCaptionBar(w)
+ 	}
+ 	w.newTopEdge()
++	w.newFrameEdges()
+ 	if o.Surface {
+ 		if w.surface = newSurface(w); w.surface == nil {
+ 			procDestroyWindow.Call(w.hwnd)
+@@ -1030,6 +1032,7 @@ func workAreaMaximized(r, monitor, work rect) (fit rect, ok bool) {
+ // keeps the snap layouts over its whole height.
+ func (w *window) layoutControls() {
+ 	w.layoutTopEdge()
++	w.layoutFrameEdges()
+ 	if w.caption != nil {
+ 		w.caption.layout()
+ 	}
+@@ -1050,6 +1053,13 @@ func (w *window) plainCaption() {
+ 	}
+ 	none := uint32(dwmColorNone)
+ 	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaCaptionColor, uintptr(unsafe.Pointer(&none)), 4)
++	// A window without a caption needs no DWM border either: Windows 11 paints
++	// a pixel of the accent color (grey when inactive) along its outermost
++	// edge, which shows over the page as a thin rim that blinks between the
++	// accent and white as the window gains and loses focus. DWMWA_COLOR_NONE
++	// turns it off.
++	border := uint32(dwmColorNone)
++	procDwmSetWindowAttribute.Call(w.hwnd, dwmwaBorderColor, uintptr(unsafe.Pointer(&border)), 4)
+ }
+ 
+ // frameCalcSize removes the title bar of windows without a caption.
+@@ -1081,6 +1091,13 @@ func (w *window) frameCalcSize(wp, lp uintptr) uintptr {
+ 		}
+ 		return 0
+ 	}
++	if w.fullBleed() {
++		// The content covers the whole window, the borders that resize it
++		// included: what is left of them under it is transparent, and
++		// shows whatever is behind the window, animating with it. The
++		// borders still resize, from the strips of frameedges.go.
++		return 0
++	}
+ 	if windowLong(w.hwnd, gwlStyle)&wsThickFrame != 0 {
+ 		top := params.Rgrc[0].Top
+ 		procDefWindowProcW.Call(w.hwnd, wmNCCalcSize, wp, lp)
+@@ -1158,6 +1175,11 @@ func (w *window) cleanup() {
+ 	if w.topEdge != 0 {
+ 		delete(w.b.topEdges, w.topEdge)
+ 	}
++	for _, e := range w.frameEdges {
++		if e != 0 {
++			delete(w.b.frameEdges, e)
++		}
++	}
+ 	if w.controller != 0 {
+ 		comCall(w.controller, ctlClose)
+ 		release(w.settings)
+diff --git a/ui/element.go b/ui/element.go
+index 409a8a1..cfb2e14 100644
+--- a/ui/element.go
++++ b/ui/element.go
+@@ -1216,13 +1216,25 @@ func (e *node) ScrollbarAxes(horizontal, vertical bool) *node {
+ func (e *node) KeepScrollbars(keep bool) *node { e.keepScrollbars = keep; return e }
+ 
+ // Width sets the width in DIPs.
+-func (e *node) Width(v float32) *node { e.width = px(v); return e }
++func (e *node) Width(v float32) *node { e.width = px(e.scaledIconSide(v)); return e }
+ 
+ // Height sets the height in DIPs.
+-func (e *node) Height(v float32) *node { e.height = px(v); return e }
++func (e *node) Height(v float32) *node { e.height = px(e.scaledIconSide(v)); return e }
+ 
+ // Size sets the width and height in DIPs.
+-func (e *node) Size(w, h float32) *node { e.width, e.height = px(w), px(h); return e }
++func (e *node) Size(w, h float32) *node {
++	e.width, e.height = px(e.scaledIconSide(w)), px(e.scaledIconSide(h))
++	return e
++}
++
++// scaledIconSide returns v grown by IconScale where v sizes an icon, so that
++// the artwork keeps its proportions with the text beside it.
++func (e *node) scaledIconSide(v float32) float32 {
++	if e.kind != kindIcon || iconScale == 1 || v <= 0 {
++		return v
++	}
++	return v * iconScale
++}
+ 
+ // WidthPercent sets the width as a percentage of the parent's.
+ func (e *node) WidthPercent(p float32) *node { e.width = percent(p); return e }
+diff --git a/ui/layout.go b/ui/layout.go
+index 8d3a37a..1af6dfa 100644
+--- a/ui/layout.go
++++ b/ui/layout.go
+@@ -313,6 +313,18 @@ func (e *node) resolvedText() textStyle {
+ 		}
+ 		out.set |= take
+ 	}
++	if out.size > 0 {
++		// Headlines are already big enough to read: growing them too only makes
++		// the page feel inflated and pushes the content it frames off screen.
++		// The scale covers body text, which is where it was needed.
++		if textScale != 1 && out.size < textScaleCeiling {
++			out.size *= textScale
++		}
++		// Fonts hint and grid-fit at whole pixels: a size of 13.8 spreads a
++		// stem over two rows of pixels and reads as a blur, while 14 stays
++		// crisp. So the final size is always a whole number of DIPs.
++		out.size = float32(math.Round(float64(out.size)))
++	}
+ 	return out
+ }
+ 
+diff --git a/ui/uiscale.go b/ui/uiscale.go
+new file mode 100644
+index 0000000..ee92ab7
+--- /dev/null
++++ b/ui/uiscale.go
+@@ -0,0 +1,35 @@
++package ui
++
++// TextScale and IconScale let an app enlarge the text and the icons it draws
++// without touching every FontSize and Size call, for users who find the
++// default sizes too small. Both are 1 for the sizes as written.
++//
++// Set them once before the app builds its first frame:
++//
++//	ui.SetTextScale(1.1)
++//	ui.SetIconScale(1.15)
++var (
++	textScale float32 = 1
++	iconScale float32 = 1
++)
++
++// textScaleCeiling is the size from which SetTextScale leaves text as it is:
++// headlines and dialog titles, unlike body text, do not need enlarging.
++const textScaleCeiling float32 = 20
++
++// SetTextScale makes every text this process lays out that many times larger,
++// including the theme's own FontSize. A scale of 1 or less leaves text as is.
++func SetTextScale(scale float32) {
++	if scale > 0 {
++		textScale = scale
++	}
++}
++
++// SetIconScale makes every icon this process draws that many times larger,
++// where the app sized it with Width, Height or Size. A scale of 1 or less
++// leaves icons as is.
++func SetIconScale(scale float32) {
++	if scale > 0 {
++		iconScale = scale
++	}
++}
+\ No newline at end of file
+diff --git a/window.go b/window.go
+index f786e1a..4fe674d 100644
+--- a/window.go
++++ b/window.go
+@@ -165,6 +165,11 @@ type WindowOptions struct {
+ 	// user presses Alt or F10, and hides it again once they leave it
+ 	// (Linux, Windows). Its keyboard shortcuts work all along.
+ 	AutoHideMenuBar bool
++	// FullBleed gives the content the whole window, the invisible borders
++	// that resize a Frameless window included: no band around the content
++	// shows what is behind the window, which such a band does while the
++	// content of the windows behind it animates. The borders still resize.
++	FullBleed bool
+ 	// Transparent makes the window background transparent, so a page with a
+ 	// transparent background shows the desktop through.
+ 	Transparent bool
+@@ -810,6 +815,7 @@ func (w *Window) platformOptions(o *WindowOptions) *platform.WindowOptions {
+ 		AutoHideMenu:      o.AutoHideMenuBar,
+ 		HasShadow:         !o.DisableShadow,
+ 		Frameless:         o.Frameless,
++		FullBleed:         o.FullBleed,
+ 		Transparent:       o.Transparent,
+ 		TitleBarStyle:     string(o.TitleBarStyle),
+ 		TitleBarHeight:    max(o.TitleBarHeight, 0),

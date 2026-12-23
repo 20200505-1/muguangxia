@@ -1,0 +1,124 @@
+package main
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// 设置页：把原来散在侧栏底部和外头的几件事收在一页里——片源、下载、打开链接、
+// 打开文件、外观，外加互传的「直连」通道。侧栏因此只剩一行「设置」。
+
+// settingsCard 是设置页上一张卡：标题 + 说明 + 内容，内容一次性画完。
+func settingsCard(c *ui.Context, p appPalette, title, hint string, body func()) {
+	card := ui.Column(c).FillWidth().MaxWidth(1000).Padding(20).Gap(10).Radius(16)
+	applyPane(card, p, p.surfaceMat)
+	card.Children(func() {
+		ui.Text(c, title).FontSize(15).Bold()
+		if hint != "" {
+			ui.Text(c, hint).FontSize(12).TextColor(p.textFaint)
+		}
+		if body != nil {
+			body()
+		}
+	})
+}
+
+// settingsActionRow 是一行「事情 + 说明 + 按钮」。
+func settingsActionRow(c *ui.Context, p appPalette, title, hint, action string) bool {
+	clicked := false
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+			ui.Text(c, title).FontSize(13.5).Bold()
+			ui.Text(c, hint).FontSize(11.5).TextColor(p.textFaint).SingleLine()
+		})
+		if glassButton(c, action).Clicked() {
+			clicked = true
+		}
+	})
+	return clicked
+}
+
+func (a *app) settingsView(c *ui.Context) {
+	p := paletteFor(c)
+	ui.Scroll(c).Key("settings-scroll").Label("设置").Fill().Gap(14).
+		ScrollbarStyle(appScrollbar).Children(func() {
+		// 内容列也带 Key：mygo 对「有 Exit 转场而又每帧重建」的元素会换节点，
+		// 不带 Key 时离场那一帧会拿到已经还给池子的旧子节点，退场动画里空指针崩。
+		ui.Column(c).Key("settings-body").FillWidth().AlignItems(ui.Center).
+			Padding(0, scrollGutter, 0, 0).Gap(14).Children(func() {
+			settingsCard(c, p, "片源与内容", "片源管理、下载任务、临时打开链接和本地文件，都从这儿进。", func() {
+				if settingsActionRow(c, p, "片源管理", "影视点播、直播源、媒体库的增删与测速", "管理片源") {
+					a.switchTab(routeSources)
+				}
+				ui.Divider(c).FillWidth()
+				if settingsActionRow(c, p, "下载", "用文析助手下载链接，进度和已完成都在这儿", "打开下载") {
+					a.switchTab(routeDownload)
+				}
+				ui.Divider(c).FillWidth()
+				if settingsActionRow(c, p, "打开链接", "粘贴视频直链或网盘分享链接", "粘贴链接") {
+					a.openLinkDialog()
+				}
+				ui.Divider(c).FillWidth()
+				if settingsActionRow(c, p, "打开文件", "直接播本地视频 ("+openFileShortcutHint()+")", "选择文件") {
+					a.openLocalFileDialog()
+				}
+			})
+
+			settingsCard(c, p, "外观", "挑一套配色和光感档位，点了立刻生效。", func() {
+				a.themeChoiceCard(c, themeCinema)
+				a.themeChoiceCard(c, themeGlass)
+				a.themeChoiceCard(c, themeLx)
+				a.lightSlider(c, p)
+			})
+
+			settingsCard(c, p, "本机", "文件落点。", func() {
+				if settingsActionRow(c, p, "下载目录", downloadRoot, "打开目录") {
+					if dir := strings.TrimSpace(downloadRoot); dir != "" {
+						c.OpenURL("file:///" + strings.ReplaceAll(dir, `\`, "/"))
+					}
+				}
+				ui.Divider(c).FillWidth()
+				// 互传收到的文件落在软件目录的「互传文件」里，和下载目录分开，这里也留个入口。
+				if settingsActionRow(c, p, "接收文件夹", shareIncomingDir(), "打开接收文件夹") {
+					openShareIncomingDir(c)
+				}
+			})
+
+			a.settingsUpdateCard(c, p)
+			a.settingsAboutCard(c, p)
+			a.settingsShareCardLink(c, p)
+		})
+	})
+}
+
+// settingsShareCardLink 是分享卡片二维码的落点：网盘分享来的片子自动用那条分享
+// 链接、磁力任务来的用磁力，剩下这类普通源才扫这里填的下载页。
+func (a *app) settingsShareCardLink(c *ui.Context, p appPalette) {
+	settingsCard(c, p, "分享卡片 · 二维码", "详情页/播放器点「分享」生成的卡片，二维码扫出来是下载页；网盘转存来的片子会自动换成那条分享链接，磁力任务来的换成磁力。", func() {
+		before := a.preferences.SharePage
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.TextInput(c, &a.preferences.SharePage).Label("下载页链接").
+				Placeholder("https://… 留空则扫 GitHub 项目页").
+				FillWidth().Height(38).Submitted()
+		})
+		if strings.TrimSpace(a.preferences.SharePage) != before {
+			if err := a.savePreferences(); err != nil {
+				ui.Text(c, "保存失败："+err.Error()).FontSize(11.5).TextColor(p.textFaint)
+			}
+		}
+		ui.Text(c, "只认 http/https 地址；填了之后所有非网盘、非磁力的片子都扫它。").
+			FontSize(11.5).TextColor(p.textFaint)
+	})
+}
+
+// pinnedPeers 只挑手动连上的那几台。
+func (a *app) pinnedPeers() []lsPeer {
+	out := make([]lsPeer, 0, 4)
+	for _, peer := range a.ls.peersNow() {
+		if peer.Pinned {
+			out = append(out, peer)
+		}
+	}
+	return out
+}

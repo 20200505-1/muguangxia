@@ -1,0 +1,87 @@
+<p align="center">
+  <img src="zhangping-icon/png/zhangping-icon-light-1024.png" width="120" alt="掌屏图标">
+</p>
+
+<h1 align="center">掌屏 Zhangping</h1>
+
+<p align="center">一个入口，聚合你自己的所有片源。</p>
+
+掌屏是一款原生桌面播放器（Go + MyGo），当前主要在 Windows 上使用。不导入任何片源也能直接播本地视频，或连自己的 Emby / Jellyfin、SMB、WebDAV、OpenList；导入自备的 TVBox 配置和 IPTV 列表后，可以跨站搜索、选集播放、播放中自动换线。
+
+**掌屏不内置任何片源、直播源、影视源，也不预置网站网址**：片源和网站全部由使用者自己配置。本项目主要供作者本人和身边朋友自用，按 MIT 许可开源，欢迎参考，但请自备合规的片源。
+
+当前版本：**0.1.1**
+
+## 功能
+
+- **直播**：m3u / TXT 频道表，分组 + 省份归类，节目单（EPG 与央视官方节目单），线路按清晰度与延迟排序，失效自动换线，收藏置顶。
+- **影视**：TVBox / CatVod 配置，跨站搜索，选集播放，线路失效自动换线，详情页线路芯片。
+- **本地与私有库**：本地视频、SMB、WebDAV、OpenList、Emby / Jellyfin，支持剧集与海报墙。
+- **播放**：mpv 硬解，进度记忆、自动下一集、跳过片头片尾、倍速、弹幕、外挂字幕、画中画、系统媒体控制。
+- **手机遥控**：同网扫码接入，「看直播」与「搜影视」两种模式互斥折叠；手机上可以搜片、选集、换线并直接在电脑上开播。
+- **互传**：按 LocalSend 协议与同网设备互传文件；收到文件请求时在任意页面弹窗确认，默认收进软件目录下的「互传文件」。
+- **网站**：内置浏览器可以打开自己添加的网站，支持站内搜索、镜像与全网聚合搜索；**不预置任何网址**。
+- **界面**：三套主题（影院深色 / 玻璃拟态 / 深空蓝）、四档沉浸光感（强 / 均衡 / 弱 / 关）、无边框窗口、统一动效；设置页限宽居中，窄窗自动收起侧栏。
+
+## 下载与更新
+
+- 安装包与增量更新清单只放在 GitHub Releases。
+- 设置页「检查更新」只下载和本地校验值不一致的文件（通常只有 `Zhangping.exe`），替换安装目录下的同名程序文件后自动重启。安装、升级都是覆盖安装，安装位置和主要文件不变。
+- **直播源、影视源、网址、播放历史、互传文件等用户数据不在替换清单里**，更新与卸载都不会删除。
+
+## 运行数据
+
+程序固定读写 `%APPDATA%\掌屏`（便携版会把它联接/复制到程序目录旁的 `resources`）。主要文件：
+
+| 文件 | 用途 |
+| --- | --- |
+| `source.json` | 当前启用的影视源 / 直播源地址与备用源列表 |
+| `source-config.json` | 影视配置缓存 |
+| `source-live.json` | 直播频道缓存（按源表解析生成，可删，会自动重建） |
+| `web-sites.json` | 自己添加的网站（初始为空，不预置） |
+| `history.json` / `favorites.json` | 播放历史、追剧 |
+| `preferences.json` | 音量、主题、光感、遥控、互传等偏好 |
+
+直播源表、影视配置与网站由使用者自己维护，仓库和安装包里都不带。
+
+## 构建
+
+环境：Go 1.27.4+、Git、MyGo 构建工具（随 `go.mod` 的 tool 依赖提供）、`mpv-2.dll` 放在仓库根目录（也可从 Release 附件获取）。
+
+仓库不携带修改过的 mygo / mygo-player 源码，只放了两份补丁（见 [`patches/README.md`](patches/README.md)）。首次构建前先准备本地补丁模块：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\prepare-forks.ps1
+```
+
+```powershell
+# Windows：产出 build\windows-amd64\Zhangping.exe 并复制到仓库根目录（缺 .forks 时自动先跑上一步）
+powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+```
+
+```bash
+go tool mygo dev                                                  # 开发运行
+go tool mygo build -platform windows/amd64 -skip-installer       # 仅构建
+```
+
+## 发布（GitHub Releases）
+
+`scripts\release-github.ps1` 会在本地构建、生成 `update.json`（版本号、更新说明、每个文件的 sha256 与大小），并提示把附件上传到对应 tag 的 Release：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.1 -NotesFile CHANGELOG.md
+```
+
+需要上传的 Release 附件：`update.json`、`Zhangping.exe`、`mpv-2.dll`（没变可以不带）、`THIRD_PARTY_NOTICES.txt`、`icon.png`，以及可选的全量安装包。客户端的更新地址由 `cmd/zhangping/about.go` 里的 `githubRepo` 决定。
+
+## 引用与许可
+
+- 本项目基于 [arixbit/xiaomu-desktop](https://github.com/arixbit/xiaomu-desktop)（MIT）二次开发：沿用其应用结构与多源播放方案，并做了改名、精简、界面重做和自用功能调整；上游版权声明保留在 [LICENSE](LICENSE)。
+- 界面与构建基础：[MyGo](https://github.com/egoist/mygo)（MIT）。
+- 播放后端：[mygo-player](https://github.com/arixbit/mygo-player)（MIT），动态链接 libmpv（LGPL-2.1-or-later）。
+- 互传按 LocalSend 公开协议自行实现，未复制其代码。
+- 其余 Go 依赖及第三方组件授权见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
+
+## 致谢与说明
+
+感谢上游作者的开源工作。本项目主要供作者本人和身边朋友自用，软件本体不包含任何直播源、影视源或网址；使用者需自行确保所配置片源的来源合法合规。

@@ -1,0 +1,2984 @@
+diff --git a/color_hint.go b/color_hint.go
+new file mode 100644
+index 0000000..a85b94d
+--- /dev/null
++++ b/color_hint.go
+@@ -0,0 +1,71 @@
++package player
++
++import (
++	"strings"
++
++	"github.com/egoist/mygo/ui"
++)
++
++// videoHint is what libmpv says about a stream's colour beyond the
++// colormatrix property: the primary set and transfer function name it
++// declares, the pixel format and codec, and the frame rate. It only feeds the
++// fallback used when the stream carries no usable colour matrix.
++type videoHint struct {
++	primaries   string
++	gamma       string
++	pixelFormat string
++	codec       string
++	fps         float64
++}
++
++// pickMatrixByHint chooses the YUV→RGB matrix for a stream whose colormatrix
++// mpv could not report. Size alone gets the common cases right, but two kinds
++// of stream read better with the metadata around it:
++//
++//   - HDR/UHD that forgot to write colormatrix but still declares bt.2020
++//     primaries or a PQ/HLG transfer. Treating those as BT.709 tints them
++//     orange-red; BT.2020 lets mpv's tone mapping land them on SDR properly.
++//   - Old 4:3 SD material padded into a 1080-high frame (1440×1080 at 25fps is
++//     PAL DVD upscaling). It is BT.601 despite the height.
++func pickMatrixByHint(w, h int, hint videoHint) ui.YUVMatrix {
++	if bt2020Primaries(hint.primaries) || hdrGamma(hint.gamma) {
++		return ui.BT2020
++	}
++	if w >= 3840 && h >= 2000 && hevcCodec(hint.codec) && tenBitFormat(hint.pixelFormat) {
++		return ui.BT2020
++	}
++	if h >= 1000 && h <= 1088 && w > 0 && w <= 1440 && nearFPS(hint.fps, 25) {
++		return ui.BT601
++	}
++	if w >= 1280 || h >= 720 {
++		return ui.BT709
++	}
++	return ui.BT601
++}
++
++func bt2020Primaries(name string) bool {
++	n := strings.ToLower(strings.TrimSpace(name))
++	return strings.HasPrefix(n, "bt.2020") || strings.HasPrefix(n, "bt2020")
++}
++
++func hdrGamma(name string) bool {
++	switch strings.ToLower(strings.TrimSpace(name)) {
++	case "pq", "smpte-st-2084", "st2084", "hlg", "arib-std-b67":
++		return true
++	}
++	return false
++}
++
++func hevcCodec(name string) bool {
++	n := strings.ToLower(name)
++	return strings.Contains(n, "hevc") || strings.Contains(n, "h265") || strings.Contains(n, "h.265")
++}
++
++func tenBitFormat(name string) bool {
++	n := strings.ToLower(strings.TrimSpace(name))
++	return strings.Contains(n, "10") || strings.Contains(n, "p010") || strings.Contains(n, "y210")
++}
++
++func nearFPS(fps, want float64) bool {
++	return fps > want-0.6 && fps < want+0.6
++}
+\ No newline at end of file
+diff --git a/diagnostics_patch.go b/diagnostics_patch.go
+new file mode 100644
+index 0000000..74ecfa2
+--- /dev/null
++++ b/diagnostics_patch.go
+@@ -0,0 +1,64 @@
++package player
++
++// 本地诊断补丁：XIAOMU_VID_DIAG=1 时把视频元素的布局矩形、DPR、渲染尺寸
++// 追加写到 %TEMP%\xm-vid.log，用来核对「画面被压扁/只占上方一条」是不是
++// 尺寸传递错了。
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"sync"
++	"time"
++)
++
++var (
++	vidDiagOnce sync.Once
++	vidDiagFile *os.File
++	vidDiagMu   sync.Mutex
++)
++
++func vidDiagReady() bool {
++	return os.Getenv("XIAOMU_VID_DIAG") == "1"
++}
++
++func logVideoLayout(w, h float32, scale float64, pw, ph int) {
++	if !vidDiagReady() {
++		return
++	}
++	vidDiagOnce.Do(func() {
++		path := filepath.Join(os.TempDir(), "xm-vid.log")
++		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
++		if err == nil {
++			vidDiagFile = f
++		}
++	})
++	if vidDiagFile == nil {
++		return
++	}
++	vidDiagMu.Lock()
++	fmt.Fprintf(vidDiagFile, "%s layout=%.1fx%.1f scale=%.2f render=%dx%d\n",
++		time.Now().Format("15:04:05.000"), w, h, scale, pw, ph)
++	vidDiagMu.Unlock()
++}
++
++// logVideoFrame 记录一帧软件渲染的尺寸与 Bitmap 实际尺寸。
++func logVideoFrame(fw, fh int, bmW, bmH int) {
++	if !vidDiagReady() {
++		return
++	}
++	vidDiagOnce.Do(func() {
++		path := filepath.Join(os.TempDir(), "xm-vid.log")
++		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
++		if err == nil {
++			vidDiagFile = f
++		}
++	})
++	if vidDiagFile == nil {
++		return
++	}
++	vidDiagMu.Lock()
++	fmt.Fprintf(vidDiagFile, "%s frame=%dx%d bitmap=%dx%d\n",
++		time.Now().Format("15:04:05.000"), fw, fh, bmW, bmH)
++	vidDiagMu.Unlock()
++}
+\ No newline at end of file
+diff --git a/frame_dump_patch.go b/frame_dump_patch.go
+new file mode 100644
+index 0000000..dc77001
+--- /dev/null
++++ b/frame_dump_patch.go
+@@ -0,0 +1,53 @@
++package player
++
++// 本地诊断补丁：XIAOMU_DUMP=1 时把软件渲染出来的前若干帧存成 PNG，用来看
++// 「mpv 交给我们的画面本身是否已经错乱」，从而区分「解码/输出错」与
++// 「上传/显示错」。
++
++import (
++	"image"
++	"image/png"
++	"os"
++	"path/filepath"
++	"sync"
++)
++
++var (
++	dumpMu    sync.Mutex
++	dumpCount int
++	dumpMax   = 4
++)
++
++func dumpRGBAFrame(img *image.RGBA) {
++	if os.Getenv("XIAOMU_DUMP") != "1" || img == nil {
++		return
++	}
++	dumpMu.Lock()
++	defer dumpMu.Unlock()
++	if dumpCount >= dumpMax {
++		return
++	}
++	dumpCount++
++	dir := os.TempDir()
++	path := filepath.Join(dir, "xm-frame-"+itoa(dumpCount)+".png")
++	f, err := os.Create(path)
++	if err != nil {
++		return
++	}
++	defer f.Close()
++	_ = png.Encode(f, img)
++}
++
++func itoa(v int) string {
++	if v == 0 {
++		return "0"
++	}
++	var b [8]byte
++	i := len(b)
++	for v > 0 {
++		i--
++		b[i] = byte('0' + v%10)
++		v /= 10
++	}
++	return string(b[i:])
++}
+\ No newline at end of file
+diff --git a/internal/mpv/client.go b/internal/mpv/client.go
+index 14b85cd..fdb5606 100644
+--- a/internal/mpv/client.go
++++ b/internal/mpv/client.go
+@@ -110,53 +110,35 @@ func (c *Client) SetOptionFlag(name string, value bool) error {
+ 
+ // Command executes an mpv command synchronously.
+ func (c *Client) Command(args ...string) error {
+-	h := c.Handle()
+-	if h == 0 {
+-		return &Error{Code: ErrUninitialized, Op: "command", Msg: ErrNilClient.Error()}
++	h, err := c.ptr("command")
++	if err != nil {
++		return err
+ 	}
+ 	ptrs := buildCStringArray(args)
+-	code := callCommand(h, &ptrs[0])
++	err = checkErr("command", fns.Command(h, &ptrs[0]))
+ 	runtime.KeepAlive(ptrs)
+-	if code < 0 {
+-		return checkErr("command", code)
+-	}
+-	return nil
++	return err
+ }
+ 
+ // CommandNode executes an mpv command synchronously and decodes its structured
+ // mpv_node result (for commands such as screenshot-raw).
+ func (c *Client) CommandNode(args ...string) (any, error) {
+-	var out any
+-	err := c.WithCommandNode(args, func(result Node) error {
+-		out = decodeNode(result)
+-		return nil
+-	})
++	h, err := c.ptr("command_node")
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return out, nil
+-}
+-
+-// WithCommandNode executes an mpv command synchronously and invokes fn with
+-// the raw C mpv_node before freeing it, avoiding intermediate Go copies for
+-// large payloads such as screenshot-raw byte arrays.
+-func (c *Client) WithCommandNode(args []string, fn func(Node) error) error {
+-	h := c.Handle()
+-	if h == 0 {
+-		return &Error{Code: ErrUninitialized, Op: "command_node", Msg: ErrNilClient.Error()}
+-	}
+ 	root, list, nodes, bufs := buildStringArrayNode(args)
+ 	var result Node
+-	code := callCommandNode(h, &root, &result)
++	err = checkErr("command_node", fns.CommandNode(h, &root, &result))
+ 	runtime.KeepAlive(bufs)
+ 	runtime.KeepAlive(nodes)
+ 	runtime.KeepAlive(list)
+ 	runtime.KeepAlive(&root)
+-	if code < 0 {
+-		return checkErr("command_node", code)
++	if err != nil {
++		return nil, err
+ 	}
+-	defer callFreeNodeContents(&result)
+-	return fn(result)
++	defer fns.FreeNodeContents(&result)
++	return decodeNode(result), nil
+ }
+ 
+ // CommandAsync executes an mpv command asynchronously.
+@@ -182,14 +164,12 @@ func (c *Client) CommandString(cmd string) error {
+ 
+ // SetPropertyString sets a property as a string.
+ func (c *Client) SetPropertyString(name, value string) error {
+-	h := c.Handle()
+-	if h == 0 {
+-		return &Error{Code: ErrUninitialized, Op: "set_property_string(" + name + ")", Msg: ErrNilClient.Error()}
+-	}
+-	if code := callSetPropertyStr(h, name, value); code < 0 {
+-		return checkErr("set_property_string("+name+")", code)
++	op := "set_property_string(" + name + ")"
++	h, err := c.ptr(op)
++	if err != nil {
++		return err
+ 	}
+-	return nil
++	return checkErr(op, fns.SetPropertyStr(h, name, value))
+ }
+ 
+ // SetPropertyFlag sets a boolean property.
+@@ -212,36 +192,32 @@ func (c *Client) SetPropertyFloat64(name string, value float64) error {
+ }
+ 
+ func (c *Client) setProperty(name string, format Format, value unsafe.Pointer) error {
+-	h := c.Handle()
+-	if h == 0 {
+-		return &Error{Code: ErrUninitialized, Op: "set_property(" + name + ")", Msg: ErrNilClient.Error()}
++	op := "set_property(" + name + ")"
++	h, err := c.ptr(op)
++	if err != nil {
++		return err
+ 	}
+-	code := callSetProperty(h, name, int32(format), value)
++	err = checkErr(op, fns.SetProperty(h, name, int32(format), value))
+ 	runtime.KeepAlive(value)
+-	if code < 0 {
+-		return checkErr("set_property("+name+")", code)
+-	}
+-	return nil
++	return err
+ }
+ 
+ // SetPropertyStringList sets a string-list property (such as http-header-fields)
+ // using an MPV_FORMAT_NODE array so values containing commas or quotes need no
+ // string escaping.
+ func (c *Client) SetPropertyStringList(name string, items []string) error {
+-	h := c.Handle()
+-	if h == 0 {
+-		return &Error{Code: ErrUninitialized, Op: "set_property(" + name + ")", Msg: ErrNilClient.Error()}
++	op := "set_property(" + name + ")"
++	h, err := c.ptr(op)
++	if err != nil {
++		return err
+ 	}
+ 	root, list, nodes, bufs := buildStringArrayNode(items)
+-	code := callSetProperty(h, name, int32(FormatNode), unsafe.Pointer(&root))
++	err = checkErr(op, fns.SetProperty(h, name, int32(FormatNode), unsafe.Pointer(&root)))
+ 	runtime.KeepAlive(bufs)
+ 	runtime.KeepAlive(nodes)
+ 	runtime.KeepAlive(list)
+ 	runtime.KeepAlive(&root)
+-	if code < 0 {
+-		return checkErr("set_property("+name+")", code)
+-	}
+-	return nil
++	return err
+ }
+ 
+ func buildStringArrayNode(items []string) (Node, *NodeList, []Node, [][]byte) {
+@@ -273,17 +249,17 @@ func buildStringArrayNode(items []string) (Node, *NodeList, []Node, [][]byte) {
+ 
+ // GetPropertyString reads a property as a string.
+ func (c *Client) GetPropertyString(name string) (string, error) {
+-	h := c.Handle()
+-	if h == 0 {
+-		return "", &Error{Code: ErrUninitialized, Op: "get_property_string(" + name + ")", Msg: ErrNilClient.Error()}
++	op := "get_property_string(" + name + ")"
++	h, err := c.ptr(op)
++	if err != nil {
++		return "", err
+ 	}
+-	p := callGetPropertyStr(h, name)
++	p := fns.GetPropertyStr(h, name)
+ 	if p == nil {
+-		return "", &Error{Code: ErrPropertyUnavailable, Op: "get_property_string(" + name + ")", Msg: "property unavailable"}
++		return "", &Error{Code: ErrPropertyUnavailable, Op: op, Msg: "property unavailable"}
+ 	}
+-	s := ffi.GoString(p)
+-	callFree(p)
+-	return s, nil
++	defer fns.Free(p)
++	return ffi.GoString(p), nil
+ }
+ 
+ // GetPropertyFlag reads a boolean property.
+@@ -304,20 +280,6 @@ func (c *Client) GetPropertyInt64(name string) (int64, error) {
+ 	return v, nil
+ }
+ 
+-// TryGetPropertyInt64 reads an int64 property without allocating an *Error when
+-// the property is unavailable.
+-func (c *Client) TryGetPropertyInt64(name string) (int64, bool) {
+-	h := c.Handle()
+-	if h == 0 {
+-		return 0, false
+-	}
+-	var v int64
+-	if callGetProperty(h, name, int32(FormatInt64), unsafe.Pointer(&v)) < 0 {
+-		return 0, false
+-	}
+-	return v, true
+-}
+-
+ // GetPropertyFloat64 reads a float64 property.
+ func (c *Client) GetPropertyFloat64(name string) (float64, error) {
+ 	var v float64
+@@ -327,20 +289,6 @@ func (c *Client) GetPropertyFloat64(name string) (float64, error) {
+ 	return v, nil
+ }
+ 
+-// TryGetPropertyFloat64 reads a float64 property without allocating an *Error
+-// when the property is unavailable.
+-func (c *Client) TryGetPropertyFloat64(name string) (float64, bool) {
+-	h := c.Handle()
+-	if h == 0 {
+-		return 0, false
+-	}
+-	var v float64
+-	if callGetProperty(h, name, int32(FormatDouble), unsafe.Pointer(&v)) < 0 {
+-		return 0, false
+-	}
+-	return v, true
+-}
+-
+ // GetPropertyNode reads a structured property (such as track-list) and decodes
+ // it into native Go values (nil, bool, int64, float64, string, []any,
+ // map[string]any, []byte).
+@@ -349,74 +297,17 @@ func (c *Client) GetPropertyNode(name string) (any, error) {
+ 	if err := c.getProperty(name, FormatNode, unsafe.Pointer(&node)); err != nil {
+ 		return nil, err
+ 	}
+-	out := decodeNode(node)
+-	callFreeNodeContents(&node)
+-	return out, nil
+-}
+-
+-// GetPropertyNodeMapInt64 extracts a single integer/float field from a map
+-// property (such as demuxer-cache-state["fw-bytes"]) directly from C memory
+-// with zero Go heap allocations.
+-func (c *Client) GetPropertyNodeMapInt64(name, key string) (int64, bool, error) {
+-	var node Node
+-	if err := c.getProperty(name, FormatNode, unsafe.Pointer(&node)); err != nil {
+-		return 0, false, err
+-	}
+-	var val int64
+-	var found bool
+-	if node.Format == FormatNodeMap {
+-		if p := node.Ptr(); p != nil {
+-			list := (*NodeList)(p)
+-			if list.Num > 0 && list.Values != nil && list.Keys != nil {
+-				vals := unsafe.Slice(list.Values, int(list.Num))
+-				keys := unsafe.Slice(list.Keys, int(list.Num))
+-				for i := range vals {
+-					if cStringEquals(keys[i], key) {
+-						switch vals[i].Format {
+-						case FormatInt64:
+-							val, found = vals[i].Int64(), true
+-						case FormatDouble:
+-							val, found = int64(vals[i].Float64()), true
+-						}
+-						break
+-					}
+-				}
+-			}
+-		}
+-	}
+-	callFreeNodeContents(&node)
+-	return val, found, nil
+-}
+-
+-func cStringEquals(cstr *byte, s string) bool {
+-	if cstr == nil {
+-		return false
+-	}
+-	p := unsafe.Pointer(cstr)
+-	for i := range len(s) {
+-		b := *(*byte)(unsafe.Add(p, i))
+-		if b != s[i] {
+-			return false
+-		}
+-	}
+-	return *(*byte)(unsafe.Add(p, len(s))) == 0
+-}
+-
+-// CStringEquals reports whether the NUL-terminated C string at ptr equals s
+-// without allocating a Go string.
+-func CStringEquals(ptr *byte, s string) bool {
+-	return cStringEquals(ptr, s)
++	defer fns.FreeNodeContents(&node)
++	return decodeNode(node), nil
+ }
+ 
+ func (c *Client) getProperty(name string, format Format, out unsafe.Pointer) error {
+-	h := c.Handle()
+-	if h == 0 {
+-		return &Error{Code: ErrUninitialized, Op: "get_property(" + name + ")", Msg: ErrNilClient.Error()}
+-	}
+-	if code := callGetProperty(h, name, int32(format), out); code < 0 {
+-		return checkErr("get_property("+name+")", code)
++	op := "get_property(" + name + ")"
++	h, err := c.ptr(op)
++	if err != nil {
++		return err
+ 	}
+-	return nil
++	return checkErr(op, fns.GetProperty(h, name, int32(format), out))
+ }
+ 
+ // ObserveProperty requests property change events for name.
+@@ -460,7 +351,7 @@ func (c *Client) WaitEvent(timeout float64) *Event {
+ // Wakeup interrupts an active WaitEvent call.
+ func (c *Client) Wakeup() {
+ 	if h := c.Handle(); h != 0 {
+-		callWakeup(h)
++		fns.Wakeup(h)
+ 	}
+ }
+ 
+@@ -612,7 +503,7 @@ func (r *RenderContext) Update() uint64 {
+ 	if r == nil || r.handle == 0 {
+ 		return 0
+ 	}
+-	return callRenderContextUpdate(r.handle)
++	return fns.RenderContextUpdate(r.handle)
+ }
+ 
+ // Render renders a frame according to params (terminated by RenderParamInvalid).
+@@ -620,12 +511,9 @@ func (r *RenderContext) Render(params []RenderParam) error {
+ 	if r == nil || r.handle == 0 {
+ 		return errors.New("mpv: render context closed")
+ 	}
+-	code := callRenderContextRender(r.handle, &params[0])
++	err := checkErr("render_context_render", fns.RenderContextRender(r.handle, &params[0]))
+ 	runtime.KeepAlive(params)
+-	if code < 0 {
+-		return checkErr("render_context_render", code)
+-	}
+-	return nil
++	return err
+ }
+ 
+ // ReportSwap notifies libmpv that the rendered frame has been presented.
+@@ -633,7 +521,7 @@ func (r *RenderContext) ReportSwap() {
+ 	if r == nil || r.handle == 0 {
+ 		return
+ 	}
+-	callRenderContextReportSwap(r.handle)
++	fns.RenderContextReportSwap(r.handle)
+ }
+ 
+ // Free releases the render context. Must be called on the OpenGL context thread
+diff --git a/internal/mpv/lib.go b/internal/mpv/lib.go
+index e2675f6..04cab46 100644
+--- a/internal/mpv/lib.go
++++ b/internal/mpv/lib.go
+@@ -60,7 +60,6 @@ var (
+ 	loaded     bool
+ 	loadedPath string
+ 	fns        libFuncs
+-	syms       libSyms
+ )
+ 
+ // Configure sets the embedded mygo-plugin.json manifest and package directory
+@@ -131,19 +130,16 @@ func Load() error {
+ 		return err
+ 	}
+ 	var bound libFuncs
+-	var boundSyms libSyms
+ 	if lib != nil {
+ 		if err := lib.Bind(&bound); err != nil {
+ 			return fmt.Errorf("mpv: %w", err)
+ 		}
+-		bindFastSyms(lib, &boundSyms)
+-	} else if err := bindPathWithFFIAndSyms(path, &bound, &boundSyms); err != nil {
++	} else if err := bindPathWithFFI(path, &bound); err != nil {
+ 		return err
+ 	}
+ 	// Publish symbols only after a complete, successful bind so a failed
+ 	// attempt can never leave fns partially populated.
+ 	fns = bound
+-	syms = boundSyms
+ 	loadedPath = path
+ 	loaded = true
+ 	return nil
+@@ -184,12 +180,8 @@ var errorTexts = map[ErrorCode]string{
+ }
+ 
+ // ErrorString returns a human-readable description of an mpv error code,
+-// preferring the static table for known codes (verified against libmpv's
+-// mpv_error_string) and falling back to libmpv for any other code.
++// preferring libmpv's own mpv_error_string when the library is loaded.
+ func ErrorString(code ErrorCode) string {
+-	if s, ok := errorTexts[code]; ok {
+-		return s
+-	}
+ 	loadMu.Lock()
+ 	ok := loaded && fns.ErrorString != nil
+ 	loadMu.Unlock()
+@@ -198,6 +190,9 @@ func ErrorString(code ErrorCode) string {
+ 			return s
+ 		}
+ 	}
++	if s, ok := errorTexts[code]; ok {
++		return s
++	}
+ 	return fmt.Sprintf("unknown error %d", int32(code))
+ }
+ 
+@@ -297,10 +292,6 @@ func devSystemLibCandidates(goos, goarch, wd, exeDir, pkgDir string) []string {
+ }
+ 
+ func bindPathWithFFI(path string, target *libFuncs) error {
+-	return bindPathWithFFIAndSyms(path, target, nil)
+-}
+-
+-func bindPathWithFFIAndSyms(path string, target *libFuncs, fast *libSyms) error {
+ 	if !platformSupported {
+ 		return fmt.Errorf("mpv: %s/%s: %w", runtime.GOOS, runtime.GOARCH, errors.ErrUnsupported)
+ 	}
+@@ -324,13 +315,9 @@ func bindPathWithFFIAndSyms(path string, target *libFuncs, fast *libSyms) error
+ 		}
+ 	}()
+ 
+-	lib := ffi.New("mpv", nil)
+-	if err := lib.Bind(target); err != nil {
++	if err := ffi.New("mpv", nil).Bind(target); err != nil {
+ 		return fmt.Errorf("mpv: %w", err)
+ 	}
+-	if fast != nil {
+-		bindFastSyms(lib, fast)
+-	}
+ 	return nil
+ }
+ 
+diff --git a/internal/mpv/syscall_native.go b/internal/mpv/syscall_native.go
+deleted file mode 100644
+index 30cf160..0000000
+--- a/internal/mpv/syscall_native.go
++++ /dev/null
+@@ -1,224 +0,0 @@
+-//go:build (darwin || linux || windows) && (amd64 || arm64)
+-
+-package mpv
+-
+-import (
+-	"runtime"
+-	"unsafe"
+-
+-	"github.com/ebitengine/purego"
+-	"github.com/egoist/mygo/ffi"
+-)
+-
+-type libSyms struct {
+-	free                  uintptr
+-	freeNodeContents      uintptr
+-	getProperty           uintptr
+-	getPropertyStr        uintptr
+-	setProperty           uintptr
+-	setPropertyStr        uintptr
+-	command               uintptr
+-	commandNode           uintptr
+-	wakeup                uintptr
+-	renderContextUpdate   uintptr
+-	renderContextRender   uintptr
+-	renderContextSwap     uintptr
+-}
+-
+-func bindFastSyms(lib *ffi.Library, out *libSyms) {
+-	if lib == nil {
+-		return
+-	}
+-	resolve := func(name string) uintptr {
+-		addr, err := lib.Symbol(name)
+-		if err != nil {
+-			return 0
+-		}
+-		return addr
+-	}
+-	*out = libSyms{
+-		free:                resolve("mpv_free"),
+-		freeNodeContents:    resolve("mpv_free_node_contents"),
+-		getProperty:         resolve("mpv_get_property"),
+-		getPropertyStr:      resolve("mpv_get_property_string"),
+-		setProperty:         resolve("mpv_set_property"),
+-		setPropertyStr:      resolve("mpv_set_property_string"),
+-		command:             resolve("mpv_command"),
+-		commandNode:         resolve("mpv_command_node"),
+-		wakeup:              resolve("mpv_wakeup"),
+-		renderContextUpdate: resolve("mpv_render_context_update"),
+-		renderContextRender: resolve("mpv_render_context_render"),
+-		renderContextSwap:   resolve("mpv_render_context_report_swap"),
+-	}
+-}
+-
+-func callFree(p unsafe.Pointer) {
+-	if syms.free != 0 {
+-		purego.SyscallN(syms.free, uintptr(p))
+-		return
+-	}
+-	fns.Free(p)
+-}
+-
+-func callFreeNodeContents(n *Node) {
+-	if syms.freeNodeContents != 0 {
+-		purego.SyscallN(syms.freeNodeContents, uintptr(unsafe.Pointer(n)))
+-		runtime.KeepAlive(n)
+-		return
+-	}
+-	fns.FreeNodeContents(n)
+-}
+-
+-func callGetProperty(h uintptr, name string, format int32, out unsafe.Pointer) int32 {
+-	if syms.getProperty != 0 {
+-		var buf [128]byte
+-		var heapBuf []byte
+-		var cptr uintptr
+-		if len(name) < len(buf) {
+-			copy(buf[:], name)
+-			cptr = uintptr(unsafe.Pointer(&buf[0]))
+-		} else {
+-			heapBuf = make([]byte, len(name)+1)
+-			copy(heapBuf, name)
+-			cptr = uintptr(unsafe.Pointer(&heapBuf[0]))
+-		}
+-		r, _, _ := purego.SyscallN(syms.getProperty, h, cptr, uintptr(format), uintptr(out))
+-		if heapBuf != nil {
+-			runtime.KeepAlive(heapBuf)
+-		}
+-		return int32(r)
+-	}
+-	return fns.GetProperty(h, name, format, out)
+-}
+-
+-func callGetPropertyStr(h uintptr, name string) unsafe.Pointer {
+-	if syms.getPropertyStr != 0 {
+-		var buf [128]byte
+-		var heapBuf []byte
+-		var cptr uintptr
+-		if len(name) < len(buf) {
+-			copy(buf[:], name)
+-			cptr = uintptr(unsafe.Pointer(&buf[0]))
+-		} else {
+-			heapBuf = make([]byte, len(name)+1)
+-			copy(heapBuf, name)
+-			cptr = uintptr(unsafe.Pointer(&heapBuf[0]))
+-		}
+-		r, _, _ := purego.SyscallN(syms.getPropertyStr, h, cptr)
+-		if heapBuf != nil {
+-			runtime.KeepAlive(heapBuf)
+-		}
+-		return *(*unsafe.Pointer)(unsafe.Pointer(&r))
+-	}
+-	return fns.GetPropertyStr(h, name)
+-}
+-
+-func callSetProperty(h uintptr, name string, format int32, value unsafe.Pointer) int32 {
+-	if syms.setProperty != 0 {
+-		var buf [128]byte
+-		var heapBuf []byte
+-		var cptr uintptr
+-		if len(name) < len(buf) {
+-			copy(buf[:], name)
+-			cptr = uintptr(unsafe.Pointer(&buf[0]))
+-		} else {
+-			heapBuf = make([]byte, len(name)+1)
+-			copy(heapBuf, name)
+-			cptr = uintptr(unsafe.Pointer(&heapBuf[0]))
+-		}
+-		r, _, _ := purego.SyscallN(syms.setProperty, h, cptr, uintptr(format), uintptr(value))
+-		if heapBuf != nil {
+-			runtime.KeepAlive(heapBuf)
+-		}
+-		return int32(r)
+-	}
+-	return fns.SetProperty(h, name, format, value)
+-}
+-
+-func callSetPropertyStr(h uintptr, name, value string) int32 {
+-	if syms.setPropertyStr != 0 {
+-		var nbuf [128]byte
+-		var nheap []byte
+-		var nptr uintptr
+-		if len(name) < len(nbuf) {
+-			copy(nbuf[:], name)
+-			nptr = uintptr(unsafe.Pointer(&nbuf[0]))
+-		} else {
+-			nheap = make([]byte, len(name)+1)
+-			copy(nheap, name)
+-			nptr = uintptr(unsafe.Pointer(&nheap[0]))
+-		}
+-		var vbuf [128]byte
+-		var vheap []byte
+-		var vptr uintptr
+-		if len(value) < len(vbuf) {
+-			copy(vbuf[:], value)
+-			vptr = uintptr(unsafe.Pointer(&vbuf[0]))
+-		} else {
+-			vheap = make([]byte, len(value)+1)
+-			copy(vheap, value)
+-			vptr = uintptr(unsafe.Pointer(&vheap[0]))
+-		}
+-		r, _, _ := purego.SyscallN(syms.setPropertyStr, h, nptr, vptr)
+-		if nheap != nil {
+-			runtime.KeepAlive(nheap)
+-		}
+-		if vheap != nil {
+-			runtime.KeepAlive(vheap)
+-		}
+-		return int32(r)
+-	}
+-	return fns.SetPropertyStr(h, name, value)
+-}
+-
+-func callCommand(h uintptr, args **byte) int32 {
+-	if syms.command != 0 {
+-		r, _, _ := purego.SyscallN(syms.command, h, uintptr(unsafe.Pointer(args)))
+-		runtime.KeepAlive(args)
+-		return int32(r)
+-	}
+-	return fns.Command(h, args)
+-}
+-
+-func callCommandNode(h uintptr, args, result *Node) int32 {
+-	if syms.commandNode != 0 {
+-		r, _, _ := purego.SyscallN(syms.commandNode, h, uintptr(unsafe.Pointer(args)), uintptr(unsafe.Pointer(result)))
+-		runtime.KeepAlive(args)
+-		runtime.KeepAlive(result)
+-		return int32(r)
+-	}
+-	return fns.CommandNode(h, args, result)
+-}
+-
+-func callWakeup(h uintptr) {
+-	if syms.wakeup != 0 {
+-		purego.SyscallN(syms.wakeup, h)
+-		return
+-	}
+-	fns.Wakeup(h)
+-}
+-
+-func callRenderContextUpdate(rctx uintptr) uint64 {
+-	if syms.renderContextUpdate != 0 {
+-		r, _, _ := purego.SyscallN(syms.renderContextUpdate, rctx)
+-		return uint64(r)
+-	}
+-	return fns.RenderContextUpdate(rctx)
+-}
+-
+-func callRenderContextRender(rctx uintptr, params *RenderParam) int32 {
+-	if syms.renderContextRender != 0 {
+-		r, _, _ := purego.SyscallN(syms.renderContextRender, rctx, uintptr(unsafe.Pointer(params)))
+-		runtime.KeepAlive(params)
+-		return int32(r)
+-	}
+-	return fns.RenderContextRender(rctx, params)
+-}
+-
+-func callRenderContextReportSwap(rctx uintptr) {
+-	if syms.renderContextSwap != 0 {
+-		purego.SyscallN(syms.renderContextSwap, rctx)
+-		return
+-	}
+-	fns.RenderContextReportSwap(rctx)
+-}
+diff --git a/internal/mpv/syscall_other.go b/internal/mpv/syscall_other.go
+deleted file mode 100644
+index 2eec4c2..0000000
+--- a/internal/mpv/syscall_other.go
++++ /dev/null
+@@ -1,32 +0,0 @@
+-//go:build !((darwin || linux || windows) && (amd64 || arm64))
+-
+-package mpv
+-
+-import (
+-	"unsafe"
+-
+-	"github.com/egoist/mygo/ffi"
+-)
+-
+-type libSyms struct{}
+-
+-func bindFastSyms(_ *ffi.Library, _ *libSyms) {}
+-
+-func callFree(p unsafe.Pointer)                                   { fns.Free(p) }
+-func callFreeNodeContents(n *Node)                                { fns.FreeNodeContents(n) }
+-func callGetProperty(h uintptr, name string, format int32, out unsafe.Pointer) int32 {
+-	return fns.GetProperty(h, name, format, out)
+-}
+-func callGetPropertyStr(h uintptr, name string) unsafe.Pointer    { return fns.GetPropertyStr(h, name) }
+-func callSetProperty(h uintptr, name string, format int32, value unsafe.Pointer) int32 {
+-	return fns.SetProperty(h, name, format, value)
+-}
+-func callSetPropertyStr(h uintptr, name, value string) int32      { return fns.SetPropertyStr(h, name, value) }
+-func callCommand(h uintptr, args **byte) int32                    { return fns.Command(h, args) }
+-func callCommandNode(h uintptr, args, result *Node) int32         { return fns.CommandNode(h, args, result) }
+-func callWakeup(h uintptr)                                        { fns.Wakeup(h) }
+-func callRenderContextUpdate(rctx uintptr) uint64                 { return fns.RenderContextUpdate(rctx) }
+-func callRenderContextRender(rctx uintptr, params *RenderParam) int32 {
+-	return fns.RenderContextRender(rctx, params)
+-}
+-func callRenderContextReportSwap(rctx uintptr)                    { fns.RenderContextReportSwap(rctx) }
+diff --git a/player.go b/player.go
+index 58c0e2e..e11dc5a 100644
+--- a/player.go
++++ b/player.go
+@@ -38,19 +38,15 @@ type colorSpaceSetter interface {
+ 	SetColorSpace(matrix ui.YUVMatrix, known, fullRange bool)
+ }
+ 
+-type maxSWDimSetter interface {
+-	SetMaxSWRenderDim(maxDim int)
++// videoHintSetter is implemented by renderers that can use stream colour/format
++// descriptors to pick a better fallback matrix. It is optional so the native
++// and dummy renderers need not implement it.
++type videoHintSetter interface {
++	SetVideoHint(hint videoHint)
+ }
+ 
+-type surfaceInvalidator interface {
+-	MarkSurfaceDirty()
+-}
+-
+-func (p *Player) markVisualDirty() {
+-	p.visualGen.Add(1)
+-	if inv, ok := p.renderer.(surfaceInvalidator); ok {
+-		inv.MarkSurfaceDirty()
+-	}
++type maxSWDimSetter interface {
++	SetMaxSWRenderDim(maxDim int)
+ }
+ 
+ // Property observation userdata tokens.
+@@ -85,6 +81,11 @@ const (
+ 	propCacheDuration
+ 	propColorMatrix
+ 	propColorLevels
++	propVideoPrimaries
++	propVideoGamma
++	propVideoPixelFormat
++	propVideoCodec
++	propContainerFPS
+ )
+ 
+ // posNotifyInterval throttles OnStateChange/Invalidate notifications caused
+@@ -137,6 +138,11 @@ var observedProperties = []observedProp{
+ 	{propCacheDuration, "demuxer-cache-duration", mpv.FormatDouble},
+ 	{propColorMatrix, "video-out-params/colormatrix", mpv.FormatString},
+ 	{propColorLevels, "video-out-params/colorlevels", mpv.FormatString},
++	{propVideoPrimaries, "video-params/primaries", mpv.FormatString},
++	{propVideoGamma, "video-params/gamma", mpv.FormatString},
++	{propVideoPixelFormat, "video-params/pixelformat", mpv.FormatString},
++	{propVideoCodec, "video-codec", mpv.FormatString},
++	{propContainerFPS, "container-fps", mpv.FormatDouble},
+ }
+ 
+ // Player manages a libmpv playback instance rendered into MyGo's native UI
+@@ -160,12 +166,7 @@ type Player struct {
+ 	cmdMu      sync.Mutex // serializes open/close/option mutation with mpv
+ 	closing    atomic.Bool
+ 	closed     atomic.Bool
+-	lastTarget string          // guarded by cmdMu; reloaded by Play after keep-open=no EOF
+-	ssCache    screenshotCache // guarded by cmdMu; cleared on visual mutation/play/close
+-	statsMeta  statsMetaCache  // guarded by cmdMu; invalidated by statsMetaGen
+-
+-	visualGen    atomic.Uint64 // bumped on any visual/playback/property mutation
+-	statsMetaGen atomic.Uint64 // bumped on any file/track/hwdec/reconfig mutation
++	lastTarget string // guarded by cmdMu; reloaded by Play after keep-open=no EOF
+ 
+ 	eventDone chan struct{}
+ 	// releaseReady is closed by Close once the renderer is released, so the
+@@ -182,12 +183,15 @@ type Player struct {
+ 
+ 	mu             sync.RWMutex
+ 	snap           Snapshot
+-	snapPtr        atomic.Pointer[Snapshot] // lock-free RCU copy of snap
+-	posNano        atomic.Int64             // atomic mirror of snap.Position (0-alloc time-pos updates)
+ 	fileLoaded     bool
+ 	eofNotified    bool // OnEndFile already delivered for the current file's EOF
+ 	colorMatrixStr string
+ 	colorLevelsStr string
++	primariesStr   string
++	gammaStr       string
++	pixfmtStr      string
++	codecStr       string
++	containerFPS   float64
+ 	invalidate     func()
+ }
+ 
+@@ -369,7 +373,6 @@ func New(opts ...Options) (*Player, error) {
+ 	}
+ 
+ 	p.power = newPowerGuard(defaultPowerHooks, preventSleep, pauseOnLock, p.pauseIfPlaying)
+-	p.publishSnapLocked()
+ 
+ 	ok = true
+ 	go p.eventLoop()
+@@ -420,11 +423,7 @@ func (p *Player) SetRenderSize(width, height int) {
+ 	if p == nil || p.closed.Load() || p.renderer == nil {
+ 		return
+ 	}
+-	prevW, prevH := p.renderer.FrameSize()
+ 	p.renderer.SetViewportSize(width, height)
+-	if width != prevW || height != prevH {
+-		p.visualGen.Add(1)
+-	}
+ }
+ 
+ // SetMaxSWRenderDim updates the longest-side pixel cap used by software
+@@ -448,43 +447,11 @@ func (p *Player) FramesRendered() uint64 {
+ 	return p.renderer.FramesRendered()
+ }
+ 
+-// publishSnapLocked publishes an immutable snapshot pointer for lock-free reads.
+-// Caller must hold p.mu (or be in New before exposing p).
+-func (p *Player) publishSnapLocked() {
+-	cp := p.snap
+-	p.posNano.Store(int64(cp.Position))
+-	p.snapPtr.Store(&cp)
+-}
+-
+-// loadSnap returns the latest immutable Snapshot without taking p.mu on the
+-// steady-state path. Callers must NOT mutate the returned slices.
+-func (p *Player) loadSnap() Snapshot {
+-	if ptr := p.snapPtr.Load(); ptr != nil {
+-		s := *ptr
+-		s.Position = time.Duration(p.posNano.Load())
+-		return s
+-	}
+-	return p.initSnap()
+-}
+-
+-func (p *Player) initSnap() Snapshot {
+-	p.mu.Lock()
+-	if ptr := p.snapPtr.Load(); ptr != nil {
+-		s := *ptr
+-		s.Position = time.Duration(p.posNano.Load())
+-		p.mu.Unlock()
+-		return s
+-	}
+-	p.publishSnapLocked()
+-	s := p.snap
+-	p.mu.Unlock()
+-	return s
+-}
+-
+ // Snapshot returns a consistent copy of the player's current playback state,
+ // tracks, chapters, and buffered cache ranges.
+ func (p *Player) Snapshot() Snapshot {
+-	s := p.loadSnap()
++	p.mu.RLock()
++	s := p.snap
+ 	if len(s.Tracks) > 0 {
+ 		s.Tracks = slices.Clone(s.Tracks)
+ 	}
+@@ -494,6 +461,7 @@ func (p *Player) Snapshot() Snapshot {
+ 	if len(s.CachedRanges) > 0 {
+ 		s.CachedRanges = slices.Clone(s.CachedRanges)
+ 	}
++	p.mu.RUnlock()
+ 	return s
+ }
+ 
+@@ -568,17 +536,11 @@ func (p *Player) openLocked(target string, opt OpenOptions) (changed bool, err e
+ 		_ = p.client.SetPropertyStringList("sub-files", nil)
+ 	}
+ 
+-	p.markVisualDirty()
+-	p.statsMetaGen.Add(1)
+-	p.ssCache = screenshotCache{}
+-	p.statsMeta = statsMetaCache{}
+-
+ 	p.mu.Lock()
+ 	p.fileLoaded = false
+ 	p.resetMediaLocked()
+ 	p.snap.State = StateLoading
+ 	p.snap.Paused = opt.Paused
+-	p.publishSnapLocked()
+ 	p.mu.Unlock()
+ 	p.posForce.Store(true)
+ 	p.lastTarget = target
+@@ -587,7 +549,6 @@ func (p *Player) openLocked(target string, opt OpenOptions) (changed bool, err e
+ 		p.mu.Lock()
+ 		p.snap.State = StateError
+ 		p.snap.Err = err
+-		p.publishSnapLocked()
+ 		p.mu.Unlock()
+ 		return true, err
+ 	}
+@@ -626,8 +587,6 @@ func (p *Player) Play() error {
+ 
+ // playLocked is Play. Caller holds cmdMu.
+ func (p *Player) playLocked() error {
+-	p.markVisualDirty()
+-	p.ssCache = screenshotCache{}
+ 	p.mu.RLock()
+ 	eof := p.snap.EOF
+ 	loaded := p.fileLoaded
+@@ -649,7 +608,6 @@ func (p *Player) playLocked() error {
+ 		p.mu.Lock()
+ 		p.snap.EOF = false
+ 		p.recomputeStateLocked()
+-		p.publishSnapLocked()
+ 		p.mu.Unlock()
+ 	}
+ 	return p.client.SetPropertyFlag("pause", false)
+@@ -657,11 +615,7 @@ func (p *Player) playLocked() error {
+ 
+ // Pause pauses playback.
+ func (p *Player) Pause() error {
+-	return p.withCommand(func() error {
+-		p.markVisualDirty()
+-		p.ssCache = screenshotCache{}
+-		return p.client.SetPropertyFlag("pause", true)
+-	})
++	return p.withCommand(func() error { return p.client.SetPropertyFlag("pause", true) })
+ }
+ 
+ // TogglePause switches between playing and paused states. When playback is
+@@ -674,8 +628,6 @@ func (p *Player) TogglePause() error {
+ 	if p.closed.Load() {
+ 		return ErrClosed
+ 	}
+-	p.markVisualDirty()
+-	p.ssCache = screenshotCache{}
+ 	paused, err := p.client.GetPropertyFlag("pause")
+ 	if err != nil {
+ 		return err
+@@ -694,10 +646,6 @@ func (p *Player) TogglePause() error {
+ // track IDs, tracks and error).
+ func (p *Player) Stop() error {
+ 	return p.commandAndNotify(func() error {
+-		p.markVisualDirty()
+-		p.statsMetaGen.Add(1)
+-		p.ssCache = screenshotCache{}
+-		p.statsMeta = statsMetaCache{}
+ 		if err := p.client.Command("stop"); err != nil {
+ 			return err
+ 		}
+@@ -705,7 +653,6 @@ func (p *Player) Stop() error {
+ 		p.fileLoaded = false
+ 		p.resetMediaLocked()
+ 		p.snap.State = StateIdle
+-		p.publishSnapLocked()
+ 		p.mu.Unlock()
+ 		return nil
+ 	})
+@@ -731,11 +678,7 @@ func (p *Player) SeekRelative(delta time.Duration) error {
+ 
+ // Chapters returns all chapters reported by libmpv for the current file.
+ func (p *Player) Chapters() []Chapter {
+-	chs := p.loadSnap().Chapters
+-	if len(chs) == 0 {
+-		return nil
+-	}
+-	return slices.Clone(chs)
++	return p.Snapshot().Chapters
+ }
+ 
+ // SeekChapter jumps to the zero-based chapter index in the current media.
+@@ -744,8 +687,6 @@ func (p *Player) SeekChapter(index int) error {
+ 		return fmt.Errorf("player: chapter index %d must be >= 0", index)
+ 	}
+ 	return p.withCommand(func() error {
+-		p.markVisualDirty()
+-		p.ssCache = screenshotCache{}
+ 		p.posForce.Store(true)
+ 		return p.client.SetPropertyInt64("chapter", int64(index))
+ 	})
+@@ -821,26 +762,22 @@ func (p *Player) SetLoop(loop bool) error {
+ 
+ // Tracks returns all tracks reported by libmpv for the current file.
+ func (p *Player) Tracks() []Track {
+-	tr := p.loadSnap().Tracks
+-	if len(tr) == 0 {
+-		return nil
+-	}
+-	return slices.Clone(tr)
++	return p.Snapshot().Tracks
+ }
+ 
+ // AudioTracks returns all audio tracks in the current media.
+ func (p *Player) AudioTracks() []Track {
+-	return filterTracks(p.loadSnap().Tracks, TrackAudio)
++	return filterTracks(p.Snapshot().Tracks, TrackAudio)
+ }
+ 
+ // SubtitleTracks returns all embedded and external subtitle tracks in the current media.
+ func (p *Player) SubtitleTracks() []Track {
+-	return filterTracks(p.loadSnap().Tracks, TrackSub)
++	return filterTracks(p.Snapshot().Tracks, TrackSub)
+ }
+ 
+ // VideoTracks returns all video tracks in the current media.
+ func (p *Player) VideoTracks() []Track {
+-	return filterTracks(p.loadSnap().Tracks, TrackVideo)
++	return filterTracks(p.Snapshot().Tracks, TrackVideo)
+ }
+ 
+ // SelectAudioTrack switches to the audio track with the given mpv track ID.
+@@ -873,8 +810,6 @@ func (p *Player) DisableSubtitleTrack() error {
+ // SetSubtitleVisible toggles subtitle rendering without changing the selected track.
+ func (p *Player) SetSubtitleVisible(visible bool) error {
+ 	return p.withCommand(func() error {
+-		p.markVisualDirty()
+-		p.ssCache = screenshotCache{}
+ 		if err := p.client.SetPropertyFlag("sub-visibility", visible); err != nil {
+ 			return err
+ 		}
+@@ -906,8 +841,6 @@ func (p *Player) DisableSecondarySubtitleTrack() error {
+ // changing the selected secondary track.
+ func (p *Player) SetSecondarySubtitleVisible(visible bool) error {
+ 	return p.withCommand(func() error {
+-		p.markVisualDirty()
+-		p.ssCache = screenshotCache{}
+ 		if err := p.client.SetPropertyFlag("secondary-sub-visibility", visible); err != nil {
+ 			return err
+ 		}
+@@ -962,9 +895,6 @@ func (p *Player) AddSubtitleFile(path string, flags ...SubtitleFlag) error {
+ 
+ func (p *Player) changeTracks(change func() error, redraw bool) error {
+ 	return p.commandAndNotify(func() error {
+-		p.markVisualDirty()
+-		p.statsMetaGen.Add(1)
+-		p.ssCache = screenshotCache{}
+ 		if err := change(); err != nil {
+ 			return err
+ 		}
+@@ -1041,17 +971,12 @@ func (p *Player) SetHWDec(mode HWDecMode) error {
+ // CurrentHWDec returns the active hardware decoder reported by libmpv
+ // (for example "videotoolbox", or "" / "no" when software decoding is active).
+ func (p *Player) CurrentHWDec() string {
+-	return p.loadSnap().CurrentHWDec
++	return p.Snapshot().CurrentHWDec
+ }
+ 
+ // SetPropertyString is an escape hatch for setting an arbitrary libmpv property.
+ func (p *Player) SetPropertyString(name, value string) error {
+-	return p.withCommand(func() error {
+-		p.markVisualDirty()
+-		p.statsMetaGen.Add(1)
+-		p.ssCache = screenshotCache{}
+-		return p.client.SetPropertyString(name, value)
+-	})
++	return p.withCommand(func() error { return p.client.SetPropertyString(name, value) })
+ }
+ 
+ // GetPropertyString is an escape hatch for querying an arbitrary libmpv property.
+@@ -1075,14 +1000,9 @@ func (p *Player) tune(apply func() error, update func(*Snapshot), redraw bool) e
+ 		if err := apply(); err != nil {
+ 			return err
+ 		}
+-		if redraw {
+-			p.markVisualDirty()
+-			p.ssCache = screenshotCache{}
+-		}
+ 		if update != nil {
+ 			p.mu.Lock()
+ 			update(&p.snap)
+-			p.publishSnapLocked()
+ 			p.mu.Unlock()
+ 		}
+ 		if redraw && p.renderer != nil {
+@@ -1172,8 +1092,6 @@ func (p *Player) FrameBackStep() error {
+ 
+ func (p *Player) positionCommand(args ...string) error {
+ 	return p.withCommand(func() error {
+-		p.markVisualDirty()
+-		p.ssCache = screenshotCache{}
+ 		p.posForce.Store(true)
+ 		return p.client.Command(args...)
+ 	})
+@@ -1202,10 +1120,6 @@ func (p *Player) Close() error {
+ 
+ 	p.cmdMu.Lock()
+ 	p.closed.Store(true)
+-	p.markVisualDirty()
+-	p.statsMetaGen.Add(1)
+-	p.ssCache = screenshotCache{}
+-	p.statsMeta = statsMetaCache{}
+ 	if p.power != nil {
+ 		p.power.close()
+ 	}
+@@ -1346,23 +1260,6 @@ func (p *Player) applyHTTPConfig(headers map[string]string, ua, ref string) erro
+ // cleanHeaderKey strips CR, LF and ':' (which would allow header injection or
+ // malformed "Key: Value" fields) and surrounding whitespace from a header name.
+ func cleanHeaderKey(k string) string {
+-	// Fast path: check if key is already clean (no CR, LF, ':', or outer whitespace).
+-	clean := true
+-	n := len(k)
+-	if n > 0 && (k[0] <= ' ' || k[n-1] <= ' ') {
+-		clean = false
+-	} else {
+-		for i := range n {
+-			c := k[i]
+-			if c == '\r' || c == '\n' || c == ':' || c >= 0x80 {
+-				clean = false
+-				break
+-			}
+-		}
+-	}
+-	if clean {
+-		return k
+-	}
+ 	k = strings.Map(func(r rune) rune {
+ 		switch r {
+ 		case '\r', '\n', ':':
+@@ -1373,13 +1270,6 @@ func cleanHeaderKey(k string) string {
+ 	return strings.TrimSpace(k)
+ }
+ 
+-func stripCRLF(v string) string {
+-	if strings.IndexByte(v, '\r') < 0 && strings.IndexByte(v, '\n') < 0 {
+-		return v
+-	}
+-	return strings.ReplaceAll(strings.ReplaceAll(v, "\r", ""), "\n", "")
+-}
+-
+ // mergeHeaders returns base overlaid with override, where override keys
+ // replace base keys case-insensitively (after key cleaning).
+ func mergeHeaders(base, override map[string]string) map[string]string {
+@@ -1410,36 +1300,23 @@ func splitHTTPHeaders(headers map[string]string, ua, ref string) (fields []strin
+ 	if len(headers) == 0 {
+ 		return nil, outUA, outRef
+ 	}
+-	var keyStack [8]string
+-	var keys []string
+-	if len(headers) <= len(keyStack) {
+-		keys = keyStack[:0]
+-	} else {
+-		keys = make([]string, 0, len(headers))
+-	}
+-	for k := range headers {
+-		keys = append(keys, k)
+-	}
+-	slices.Sort(keys)
++	keys := slices.Sorted(maps.Keys(headers))
+ 	for _, k := range keys {
+ 		cleanKey := cleanHeaderKey(k)
+ 		if cleanKey == "" {
+ 			continue
+ 		}
+-		v := stripCRLF(headers[k])
+-		switch {
+-		case strings.EqualFold(cleanKey, "user-agent"):
++		v := strings.ReplaceAll(strings.ReplaceAll(headers[k], "\r", ""), "\n", "")
++		switch strings.ToLower(cleanKey) {
++		case "user-agent":
+ 			if outUA == "" {
+ 				outUA = v
+ 			}
+-		case strings.EqualFold(cleanKey, "referer") || strings.EqualFold(cleanKey, "referrer"):
++		case "referer", "referrer":
+ 			if outRef == "" {
+ 				outRef = v
+ 			}
+ 		default:
+-			if fields == nil {
+-				fields = make([]string, 0, len(keys))
+-			}
+ 			fields = append(fields, cleanKey+": "+v)
+ 		}
+ 	}
+@@ -1491,45 +1368,36 @@ func (p *Player) eventLoop() {
+ 				)
+ 			}
+ 		case mpv.EventStartFile:
+-			p.markVisualDirty()
+-			p.statsMetaGen.Add(1)
+ 			p.mu.Lock()
+ 			p.fileLoaded = false
+ 			p.eofNotified = false
+ 			p.snap.State = StateLoading
+ 			p.snap.Err = nil
+ 			p.snap.EOF = false
+-			p.publishSnapLocked()
+ 			p.mu.Unlock()
+ 			p.posForce.Store(true)
+ 			p.notifyUI()
+ 		case mpv.EventFileLoaded:
+-			p.markVisualDirty()
+-			p.statsMetaGen.Add(1)
+ 			p.mu.Lock()
+ 			p.fileLoaded = true
+ 			p.recomputeStateLocked()
+-			p.publishSnapLocked()
+ 			p.mu.Unlock()
+ 			p.refreshTracks()
+ 			p.refreshChapters()
+ 			p.refreshCacheRanges(true)
++			p.syncVideoHint()
+ 			p.notifyUI()
+ 		case mpv.EventSeek, mpv.EventPlaybackRestart:
+-			p.markVisualDirty()
+ 			// Deliver the post-seek position without throttling.
+ 			p.posForce.Store(true)
+ 		case mpv.EventEndFile:
+ 			p.handleEndFile(ev)
+ 		case mpv.EventVideoReconfig:
+-			p.markVisualDirty()
+-			p.statsMetaGen.Add(1)
+ 			if dw, err1 := p.client.GetPropertyInt64("video-params/dw"); err1 == nil && dw > 0 {
+ 				if dh, err2 := p.client.GetPropertyInt64("video-params/dh"); err2 == nil && dh > 0 {
+ 					p.mu.Lock()
+ 					p.snap.VideoWidth = int(dw)
+ 					p.snap.VideoHeight = int(dh)
+-					p.publishSnapLocked()
+ 					p.mu.Unlock()
+ 					p.renderer.SetVideoSize(int(dw), int(dh))
+ 					p.notifyUI()
+@@ -1553,8 +1421,6 @@ func (p *Player) handleEndFile(ev *mpv.Event) {
+ 			endErr = &mpv.Error{Code: ef.Error, Op: "playback", Msg: mpv.ErrorString(ef.Error)}
+ 		}
+ 	}
+-	p.markVisualDirty()
+-	p.statsMetaGen.Add(1)
+ 	p.mu.Lock()
+ 	// The KeepOpen EOF callback was already delivered for this file: do not
+ 	// report the same ending again when it is later stopped or replaced.
+@@ -1572,7 +1438,6 @@ func (p *Player) handleEndFile(ev *mpv.Event) {
+ 		p.resetMediaLocked()
+ 		p.snap.State = StateIdle
+ 	}
+-	p.publishSnapLocked()
+ 	p.mu.Unlock()
+ 	p.notifyUI()
+ 	if deliver && p.opts.OnEndFile != nil && !p.closing.Load() {
+@@ -1593,49 +1458,13 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 		return
+ 	}
+ 
+-	// Fast path for high-frequency time-pos updates: avoid publishing a new
+-	// heap *Snapshot on every tick by updating posNano atomically under p.mu.
+-	if id == propTimePos {
+-		changed := false
+-		p.mu.Lock()
+-		switch {
+-		case ep.Format == mpv.FormatDouble && ep.Data != nil && p.fileLoaded:
+-			pos := max(durationFromSeconds(*(*float64)(ep.Data)), 0)
+-			if pos != p.snap.Position {
+-				p.visualGen.Add(1)
+-			}
+-			p.snap.Position = pos
+-			p.posNano.Store(int64(pos))
+-			since := time.Duration(time.Now().UnixNano() - p.lastNotify.Load())
+-			if p.posForce.Swap(false) || since >= posNotifyInterval {
+-				changed = true
+-			} else {
+-				p.posPending.Store(true)
+-			}
+-		case ep.Format == mpv.FormatNone:
+-			if p.snap.Position != 0 {
+-				p.visualGen.Add(1)
+-			}
+-			p.snap.Position = 0
+-			p.posNano.Store(0)
+-			changed = true
+-		}
+-		p.mu.Unlock()
+-		if changed {
+-			p.notifyUI()
+-		}
+-		return
+-	}
+-
+ 	changed := false
+-	snapDirty := false
+ 	tracksChanged := false
+ 	chaptersChanged := false
+ 	cacheChanged := false
+ 	colorChanged := false
++	hintChanged := false
+ 	eofReached := false
+-	visualDirty := false
+-	statsDirty := false
+ 	var newW, newH int
+ 	var colorMatrixStr, colorLevelsStr string
+ 	isNone := ep.Format == mpv.FormatNone
+@@ -1650,30 +1479,44 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 		if hasFlag {
+ 			p.snap.Paused = *(*int32)(ep.Data) != 0
+ 			p.recomputeStateLocked()
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
++		}
++	case propTimePos:
++		switch {
++		case hasDouble && p.fileLoaded:
++			p.snap.Position = max(durationFromSeconds(*(*float64)(ep.Data)), 0)
++			since := time.Duration(time.Now().UnixNano() - p.lastNotify.Load())
++			if p.posForce.Swap(false) || since >= posNotifyInterval {
++				changed = true
++			} else {
++				p.posPending.Store(true)
++			}
++		case isNone:
++			p.snap.Position = 0
++			changed = true
+ 		}
+ 	case propDuration:
+ 		if hasDouble {
+ 			p.snap.Duration = max(durationFromSeconds(*(*float64)(ep.Data)), 0)
+-			changed, snapDirty = true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.Duration = 0
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propVolume:
+ 		if hasDouble {
+ 			p.snap.Volume = *(*float64)(ep.Data)
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propMute:
+ 		if hasFlag {
+ 			p.snap.Muted = *(*int32)(ep.Data) != 0
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propSpeed:
+ 		if hasDouble {
+ 			p.snap.Speed = *(*float64)(ep.Data)
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propEOFReached:
+ 		if hasFlag {
+@@ -1691,88 +1534,88 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 				p.eofNotified = false
+ 			}
+ 			p.recomputeStateLocked()
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propSeekable:
+ 		if hasFlag {
+ 			p.snap.Seekable = *(*int32)(ep.Data) != 0
+-			changed, snapDirty = true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.Seekable = false
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propPausedForCache:
+ 		if hasFlag {
+ 			p.snap.Buffering = *(*int32)(ep.Data) != 0
+ 			p.recomputeStateLocked()
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propVideoDW:
+ 		if hasInt {
+ 			p.snap.VideoWidth = int(*(*int64)(ep.Data))
+ 			newW, newH = p.snap.VideoWidth, p.snap.VideoHeight
+-			changed, snapDirty, visualDirty, statsDirty = true, true, true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.VideoWidth = 0
+-			changed, snapDirty, visualDirty, statsDirty = true, true, true, true
++			changed = true
+ 		}
+ 	case propVideoDH:
+ 		if hasInt {
+ 			p.snap.VideoHeight = int(*(*int64)(ep.Data))
+ 			newW, newH = p.snap.VideoWidth, p.snap.VideoHeight
+-			changed, snapDirty, visualDirty, statsDirty = true, true, true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.VideoHeight = 0
+-			changed, snapDirty, visualDirty, statsDirty = true, true, true, true
++			changed = true
+ 		}
+ 	case propHWDecCurrent:
+ 		if hasStr {
+ 			p.snap.CurrentHWDec = mpv.GoString(*(*unsafe.Pointer)(ep.Data))
+-			changed, snapDirty, statsDirty = true, true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.CurrentHWDec = ""
+-			changed, snapDirty, statsDirty = true, true, true
++			changed = true
+ 		}
+ 	case propAID:
+ 		if hasStr {
+ 			p.snap.AudioTrackID = parseTrackID(mpv.GoString(*(*unsafe.Pointer)(ep.Data)))
+ 			tracksChanged = true
+-			changed, snapDirty, statsDirty = true, true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.AudioTrackID = 0
+-			changed, snapDirty, statsDirty = true, true, true
++			changed = true
+ 		}
+ 	case propSID:
+ 		if hasStr {
+ 			p.snap.SubTrackID = parseTrackID(mpv.GoString(*(*unsafe.Pointer)(ep.Data)))
+ 			tracksChanged = true
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.SubTrackID = 0
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propSubVisibility:
+ 		if hasFlag {
+ 			p.snap.SubVisible = *(*int32)(ep.Data) != 0
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propSecondarySID:
+ 		if hasStr {
+ 			p.snap.SecondarySubTrackID = parseTrackID(mpv.GoString(*(*unsafe.Pointer)(ep.Data)))
+ 			tracksChanged = true
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.SecondarySubTrackID = 0
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propSecondarySubVis:
+ 		if hasFlag {
+ 			p.snap.SecondarySubVisible = *(*int32)(ep.Data) != 0
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propTrackListCount:
+ 		tracksChanged = true
+-		changed, statsDirty = true, true
++		changed = true
+ 	case propChapter:
+ 		if hasInt {
+ 			ch := int(*(*int64)(ep.Data))
+@@ -1781,11 +1624,11 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 			}
+ 			if p.snap.Chapter != ch {
+ 				p.snap.Chapter = ch
+-				changed, snapDirty = true, true
++				changed = true
+ 			}
+ 		} else if isNone && p.snap.Chapter != -1 {
+ 			p.snap.Chapter = -1
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propChapterListCount:
+ 		chaptersChanged = true
+@@ -1793,7 +1636,6 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 	case propCacheDuration:
+ 		if hasDouble && p.fileLoaded {
+ 			p.snap.CacheDuration = max(durationFromSeconds(*(*float64)(ep.Data)), 0)
+-			snapDirty = true
+ 			cacheChanged = true
+ 			since := time.Duration(time.Now().UnixNano() - p.lastNotify.Load())
+ 			if since >= posNotifyInterval {
+@@ -1804,7 +1646,7 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 		} else if isNone && p.snap.CacheDuration != 0 {
+ 			p.snap.CacheDuration = 0
+ 			p.snap.CachedRanges = nil
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propColorMatrix:
+ 		next := ""
+@@ -1814,7 +1656,7 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 		if next != p.colorMatrixStr {
+ 			p.colorMatrixStr = next
+ 			colorMatrixStr, colorLevelsStr = p.colorMatrixStr, p.colorLevelsStr
+-			colorChanged, visualDirty, statsDirty = true, true, true
++			colorChanged = true
+ 		}
+ 	case propColorLevels:
+ 		next := ""
+@@ -1824,52 +1666,86 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 		if next != p.colorLevelsStr {
+ 			p.colorLevelsStr = next
+ 			colorMatrixStr, colorLevelsStr = p.colorMatrixStr, p.colorLevelsStr
+-			colorChanged, visualDirty, statsDirty = true, true, true
++			colorChanged = true
++		}
++	case propVideoPrimaries:
++		next := ""
++		if hasStr {
++			next = mpv.GoString(*(*unsafe.Pointer)(ep.Data))
++		}
++		if next != p.primariesStr {
++			p.primariesStr = next
++			hintChanged = true
++		}
++	case propVideoGamma:
++		next := ""
++		if hasStr {
++			next = mpv.GoString(*(*unsafe.Pointer)(ep.Data))
++		}
++		if next != p.gammaStr {
++			p.gammaStr = next
++			hintChanged = true
++		}
++	case propVideoPixelFormat:
++		next := ""
++		if hasStr {
++			next = mpv.GoString(*(*unsafe.Pointer)(ep.Data))
++		}
++		if next != p.pixfmtStr {
++			p.pixfmtStr = next
++			hintChanged = true
++		}
++	case propVideoCodec:
++		next := ""
++		if hasStr {
++			next = mpv.GoString(*(*unsafe.Pointer)(ep.Data))
++		}
++		if next != p.codecStr {
++			p.codecStr = next
++			hintChanged = true
++		}
++	case propContainerFPS:
++		if hasDouble {
++			if v := *(*float64)(ep.Data); v != p.containerFPS {
++				p.containerFPS = v
++				hintChanged = true
++			}
+ 		}
+ 	case propMediaTitle:
+ 		if hasStr {
+ 			p.snap.MediaTitle = mpv.GoString(*(*unsafe.Pointer)(ep.Data))
+-			changed, snapDirty = true, true
++			changed = true
+ 		} else if isNone {
+ 			p.snap.MediaTitle = ""
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propSubDelay:
+ 		if hasDouble {
+ 			p.snap.SubDelay = durationFromSeconds(*(*float64)(ep.Data))
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propAudioDelay:
+ 		if hasDouble {
+ 			p.snap.AudioDelay = durationFromSeconds(*(*float64)(ep.Data))
+-			changed, snapDirty = true, true
++			changed = true
+ 		}
+ 	case propSubScale:
+ 		if hasDouble {
+ 			p.snap.SubScale = *(*float64)(ep.Data)
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propSubPos:
+ 		if hasDouble {
+ 			p.snap.SubPos = int(math.Round(*(*float64)(ep.Data)))
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	case propPanscan:
+ 		if hasDouble {
+ 			p.snap.Panscan = *(*float64)(ep.Data)
+-			changed, snapDirty, visualDirty = true, true, true
++			changed = true
+ 		}
+ 	}
+-	if snapDirty {
+-		p.publishSnapLocked()
+-	}
+ 	p.mu.Unlock()
+-	if visualDirty {
+-		p.markVisualDirty()
+-	}
+-	if statsDirty {
+-		p.statsMetaGen.Add(1)
+-	}
+ 
+ 	if newW > 0 && newH > 0 {
+ 		p.renderer.SetVideoSize(newW, newH)
+@@ -1881,6 +1757,9 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 			cs.SetColorSpace(matrix, known, fullRange)
+ 		}
+ 	}
++	if hintChanged {
++		p.syncVideoHint()
++	}
+ 	if tracksChanged {
+ 		p.refreshTracks()
+ 	}
+@@ -1898,6 +1777,34 @@ func (p *Player) handlePropertyChange(id uint64, ep *mpv.EventProperty) {
+ 	}
+ }
+ 
++// syncVideoHint reads the stream's colour/format descriptors and hands them to
++// the renderer, which uses them only when libmpv reports no color matrix.
++func (p *Player) syncVideoHint() {
++	setter, ok := p.renderer.(videoHintSetter)
++	if !ok {
++		return
++	}
++	var hint videoHint
++	if s, err := p.client.GetPropertyString("video-params/primaries"); err == nil {
++		hint.primaries = s
++	}
++	if s, err := p.client.GetPropertyString("video-params/gamma"); err == nil {
++		hint.gamma = s
++	}
++	if s, err := p.client.GetPropertyString("video-params/pixelformat"); err == nil {
++		hint.pixelFormat = s
++	}
++	if s, err := p.client.GetPropertyString("video-codec"); err == nil {
++		hint.codec = s
++	}
++	if s, err := p.client.GetPropertyString("container-fps"); err == nil {
++		if f, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil {
++			hint.fps = f
++		}
++	}
++	setter.SetVideoHint(hint)
++}
++
+ func (p *Player) refreshVideoRotate() {
+ 	changed := false
+ 	// Read and publish under the same command lock as SetVideoRotate so a
+@@ -1911,14 +1818,7 @@ func (p *Player) refreshVideoRotate() {
+ 		p.mu.Lock()
+ 		changed = p.snap.VideoRotate != deg
+ 		p.snap.VideoRotate = deg
+-		if changed {
+-			p.publishSnapLocked()
+-		}
+ 		p.mu.Unlock()
+-		if changed {
+-			p.markVisualDirty()
+-			p.ssCache = screenshotCache{}
+-		}
+ 		return nil
+ 	})
+ 	if err == nil && changed {
+@@ -1998,7 +1898,6 @@ func (p *Player) refreshTracks() {
+ 	p.snap.AudioTrackID = activeAudio
+ 	p.snap.SubTrackID = activeSub
+ 	p.snap.SecondarySubTrackID = activeSecSub
+-	p.publishSnapLocked()
+ 	p.mu.Unlock()
+ }
+ 
+@@ -2019,7 +1918,6 @@ func (p *Player) refreshChapters() {
+ 	} else {
+ 		p.snap.Chapter = cur
+ 	}
+-	p.publishSnapLocked()
+ 	p.mu.Unlock()
+ }
+ 
+@@ -2040,7 +1938,6 @@ func (p *Player) refreshCacheRanges(force bool) {
+ 	ranges := parseCacheRanges(raw)
+ 	p.mu.Lock()
+ 	p.snap.CachedRanges = ranges
+-	p.publishSnapLocked()
+ 	p.mu.Unlock()
+ }
+ 
+diff --git a/renderer_darwin.go b/renderer_darwin.go
+index 10321f5..9824d1b 100644
+--- a/renderer_darwin.go
++++ b/renderer_darwin.go
+@@ -5,11 +5,9 @@ package player
+ import (
+ 	"errors"
+ 	"fmt"
+-	"image"
+ 	"runtime"
+ 	"strings"
+ 	"sync"
+-	"sync/atomic"
+ 	"time"
+ 	"unsafe"
+ 
+@@ -111,25 +109,6 @@ var darwinGL struct {
+ 	keyBytesPerElem  uintptr
+ 	keyPixelFormat   uintptr
+ 
+-	// Direct symbol addresses for zero-reflect per-frame and screenshot syscalls.
+-	symGLFlush            uintptr
+-	symGLFinish           uintptr
+-	symGLFenceSync        uintptr
+-	symGLClientWaitSync   uintptr
+-	symGLDeleteSync       uintptr
+-	symCFRetain           uintptr
+-	symCFRelease          uintptr
+-	symIOSurfaceIsInUse   uintptr
+-	symIOSurfaceLock      uintptr
+-	symIOSurfaceUnlock    uintptr
+-	symIOSurfaceBaseAddr  uintptr
+-	symIOSurfaceRowBytes  uintptr
+-	symIOSurfaceWidth     uintptr
+-	symIOSurfaceHeight    uintptr
+-	symIOSurfacePixelFmt  uintptr
+-	symIOSurfaceIncUse    uintptr
+-	symIOSurfaceDecUse    uintptr
+-
+ 	getProcAddrCB uintptr
+ }
+ 
+@@ -252,25 +231,6 @@ func initDarwinGL() error {
+ 		_ = reg(&darwinGL.glClientWaitSync, gl, "glClientWaitSync")
+ 		_ = reg(&darwinGL.glDeleteSync, gl, "glDeleteSync")
+ 
+-		// Resolve raw symbol addresses for zero-reflect hot-path syscalls.
+-		darwinGL.symGLFlush, _ = sym(gl, "glFlush")
+-		darwinGL.symGLFinish, _ = sym(gl, "glFinish")
+-		darwinGL.symGLFenceSync, _ = sym(gl, "glFenceSync")
+-		darwinGL.symGLClientWaitSync, _ = sym(gl, "glClientWaitSync")
+-		darwinGL.symGLDeleteSync, _ = sym(gl, "glDeleteSync")
+-		darwinGL.symCFRetain, _ = sym(cf, "CFRetain")
+-		darwinGL.symCFRelease, _ = sym(cf, "CFRelease")
+-		darwinGL.symIOSurfaceIsInUse, _ = sym(io, "IOSurfaceIsInUse")
+-		darwinGL.symIOSurfaceLock, _ = sym(io, "IOSurfaceLock")
+-		darwinGL.symIOSurfaceUnlock, _ = sym(io, "IOSurfaceUnlock")
+-		darwinGL.symIOSurfaceBaseAddr, _ = sym(io, "IOSurfaceGetBaseAddress")
+-		darwinGL.symIOSurfaceRowBytes, _ = sym(io, "IOSurfaceGetBytesPerRow")
+-		darwinGL.symIOSurfaceWidth, _ = sym(io, "IOSurfaceGetWidth")
+-		darwinGL.symIOSurfaceHeight, _ = sym(io, "IOSurfaceGetHeight")
+-		darwinGL.symIOSurfacePixelFmt, _ = sym(io, "IOSurfaceGetPixelFormat")
+-		darwinGL.symIOSurfaceIncUse, _ = sym(io, "IOSurfaceIncrementUseCount")
+-		darwinGL.symIOSurfaceDecUse, _ = sym(io, "IOSurfaceDecrementUseCount")
+-
+ 		// One permanent callback shared across all mpv render contexts.
+ 		darwinGL.getProcAddrCB = purego.NewCallback(func(_ uintptr, namePtr uintptr) uintptr {
+ 			if namePtr == 0 {
+@@ -301,110 +261,6 @@ type darwinRenderer struct {
+ 	tex    *native.Texture
+ 
+ 	renderWorker
+-
+-	lastMu      sync.Mutex
+-	lastSurface uintptr // retained IOSurfaceRef of latest completed frame
+-	lastW       int
+-	lastH       int
+-	// dirtyGen is bumped on any mutation that can change the rendered frame;
+-	// renderedGen records the dirtyGen snapshot observed BEFORE rctx.Render
+-	// began. ReadLastSurfaceRGBA only succeeds when renderedGen == dirtyGen,
+-	// closing any race with an in-flight render of an older frame.
+-	dirtyGen    atomic.Uint64
+-	renderedGen atomic.Uint64
+-}
+-
+-func (r *darwinRenderer) MarkSurfaceDirty() {
+-	r.dirtyGen.Add(1)
+-}
+-
+-func (r *darwinRenderer) SetViewportSize(w, h int) {
+-	if r.renderWorker.setSize(&r.viewport, w, h) {
+-		r.dirtyGen.Add(1)
+-	}
+-}
+-
+-func (r *darwinRenderer) SetVideoSize(w, h int) {
+-	if r.renderWorker.setSize(&r.video, w, h) {
+-		r.dirtyGen.Add(1)
+-	}
+-}
+-
+-func (r *darwinRenderer) RequestRedraw() {
+-	r.dirtyGen.Add(1)
+-	r.renderWorker.RequestRedraw()
+-}
+-
+-func (r *darwinRenderer) setLastSurface(surf uintptr, w, h int) {
+-	if surf != 0 {
+-		purego.SyscallN(darwinGL.symCFRetain, surf)
+-	}
+-	r.lastMu.Lock()
+-	old := r.lastSurface
+-	r.lastSurface = surf
+-	r.lastW = w
+-	r.lastH = h
+-	r.lastMu.Unlock()
+-	if old != 0 {
+-		purego.SyscallN(darwinGL.symCFRelease, old)
+-	}
+-}
+-
+-// ReadLastSurfaceRGBA reads the latest fence-synced IOSurface directly from
+-// unified GPU/CPU memory into a tightly packed RGBA image without invoking
+-// libmpv's slow OpenGL glReadPixels screenshot path. Returns (nil, false) if
+-// no clean, up-to-date IOSurface is available.
+-func (r *darwinRenderer) ReadLastSurfaceRGBA() (*image.RGBA, bool) {
+-	dirty := r.dirtyGen.Load()
+-	if r.renderedGen.Load() != dirty || r.forceRedraw.Load() {
+-		return nil, false
+-	}
+-	if darwinGL.symIOSurfaceLock == 0 || darwinGL.symIOSurfaceUnlock == 0 ||
+-		darwinGL.symIOSurfaceBaseAddr == 0 || darwinGL.symIOSurfaceRowBytes == 0 ||
+-		darwinGL.symIOSurfacePixelFmt == 0 || darwinGL.symIOSurfaceIncUse == 0 ||
+-		darwinGL.symIOSurfaceDecUse == 0 {
+-		return nil, false
+-	}
+-	target := r.targetSize()
+-	r.lastMu.Lock()
+-	surf, w, h := r.lastSurface, r.lastW, r.lastH
+-	if surf != 0 {
+-		purego.SyscallN(darwinGL.symCFRetain, surf)
+-		purego.SyscallN(darwinGL.symIOSurfaceIncUse, surf)
+-	}
+-	r.lastMu.Unlock()
+-	if surf == 0 {
+-		return nil, false
+-	}
+-	defer func() {
+-		purego.SyscallN(darwinGL.symIOSurfaceDecUse, surf)
+-		purego.SyscallN(darwinGL.symCFRelease, surf)
+-	}()
+-
+-	if w <= 0 || h <= 0 || (target.w > 0 && target.h > 0 && (w != target.w || h != target.h)) {
+-		return nil, false
+-	}
+-	fmtCode, _, _ := purego.SyscallN(darwinGL.symIOSurfacePixelFmt, surf)
+-	if int32(fmtCode) != kCVPixelFormatTypeBGRA {
+-		return nil, false
+-	}
+-
+-	const kIOSurfaceLockReadOnly = 1
+-	if code, _, _ := purego.SyscallN(darwinGL.symIOSurfaceLock, surf, kIOSurfaceLockReadOnly, 0); int32(code) != 0 {
+-		return nil, false
+-	}
+-	defer purego.SyscallN(darwinGL.symIOSurfaceUnlock, surf, kIOSurfaceLockReadOnly, 0)
+-
+-	base, _, _ := purego.SyscallN(darwinGL.symIOSurfaceBaseAddr, surf)
+-	stride, _, _ := purego.SyscallN(darwinGL.symIOSurfaceRowBytes, surf)
+-	rowBytes := w * 4
+-	if base == 0 || int(stride) < rowBytes {
+-		return nil, false
+-	}
+-	src := unsafe.Slice(*(**byte)(unsafe.Pointer(&base)), int(stride)*h)
+-	pix := make([]byte, rowBytes*h)
+-	swizzleRowsNonOverlapping(pix, src, h, rowBytes, int(stride), true, true)
+-	return &image.RGBA{Pix: pix, Stride: rowBytes, Rect: image.Rect(0, 0, w, h)}, true
+ }
+ 
+ func newRenderer(client *mpv.Client, _ func()) (*native.Texture, frameRenderer, error) {
+@@ -482,14 +338,9 @@ func (r *darwinRenderer) run(ready chan<- error) {
+ 	pool := newSurfacePool(
+ 		func(w, h int) (*surfaceSlot, error) { return createSlot(cglCtx, w, h) },
+ 		destroySlot,
+-		func(s *surfaceSlot) bool {
+-			r, _, _ := purego.SyscallN(darwinGL.symIOSurfaceIsInUse, s.surface)
+-			return uint8(r) != 0
+-		},
++		func(s *surfaceSlot) bool { return darwinGL.ioSurfaceIsInUse(s.surface) != 0 },
+ 	)
+ 	defer func() {
+-		// Release retained screenshot reference BEFORE destroying GL pool & CGL context.
+-		r.setLastSurface(0, 0, 0)
+ 		// Free mpv render context BEFORE destroying GL pool & CGL context.
+ 		rctx.Free()
+ 		pool.destroyAll()
+@@ -498,25 +349,13 @@ func (r *darwinRenderer) run(ready chan<- error) {
+ 	rctx.SetUpdateCallback(r.signalWake)
+ 	ready <- nil
+ 
+-	var fbo mpv.OpenGLFBO
+-	var flipY int32
+-	renderParams := [3]mpv.RenderParam{
+-		{Type: mpv.RenderParamOpenGLFBO, Data: unsafe.Pointer(&fbo)},
+-		{Type: mpv.RenderParamFlipY, Data: unsafe.Pointer(&flipY)},
+-		{Type: mpv.RenderParamInvalid},
+-	}
+-
+ 	r.renderFrames(rctx, func(w, h int, _ bool) bool {
+-		// Snapshot dirtyGen BEFORE rendering so any concurrent Seek/Open/property
+-		// mutation during rctx.Render keeps renderedGen < dirtyGen.
+-		gen := r.dirtyGen.Load()
+-
+ 		slot, err := pool.acquire(w, h, time.Now())
+ 		if err != nil {
+ 			return false
+ 		}
+ 
+-		fbo = mpv.OpenGLFBO{
++		fbo := mpv.OpenGLFBO{
+ 			FBO:            int32(slot.fbo),
+ 			W:              int32(w),
+ 			H:              int32(h),
+@@ -525,8 +364,15 @@ func (r *darwinRenderer) run(ready chan<- error) {
+ 		// Keep FLIP_Y = 0: OpenGL FBO memory row 0 (NDC y = -1) maps directly
+ 		// to IOSurface/Metal row 0 (top of image), so libmpv's default FBO
+ 		// orientation is upright when sampled by MyGo's Metal renderer.
+-		flipY = 0
+-		err = rctx.Render(renderParams[:])
++		flipY := int32(0)
++		renderParams := []mpv.RenderParam{
++			{Type: mpv.RenderParamOpenGLFBO, Data: unsafe.Pointer(&fbo)},
++			{Type: mpv.RenderParamFlipY, Data: unsafe.Pointer(&flipY)},
++			{Type: mpv.RenderParamInvalid},
++		}
++		err = rctx.Render(renderParams)
++		runtime.KeepAlive(&fbo)
++		runtime.KeepAlive(&flipY)
+ 		if err != nil {
+ 			return false
+ 		}
+@@ -538,10 +384,8 @@ func (r *darwinRenderer) run(ready chan<- error) {
+ 		syncRenderedFrame(softwareGL)
+ 
+ 		// Present takes ownership of one CF reference to the IOSurfaceRef.
+-		purego.SyscallN(darwinGL.symCFRetain, slot.surface)
++		darwinGL.cfRetain(slot.surface)
+ 		r.tex.Present(slot.surface)
+-		r.setLastSurface(slot.surface, w, h)
+-		r.renderedGen.Store(gen)
+ 		return true
+ 	}, nil)
+ }
+@@ -550,20 +394,19 @@ func syncRenderedFrame(softwareGL bool) {
+ 	// Apple Software OpenGL Renderer reports glClientWaitSync as
+ 	// GL_ALREADY_SIGNALED without committing its deferred rasterizer buffer
+ 	// into the IOSurface backing store, so software contexts must glFinish.
+-	if !softwareGL && darwinGL.symGLFenceSync != 0 && darwinGL.symGLClientWaitSync != 0 && darwinGL.symGLDeleteSync != 0 {
+-		fence, _, _ := purego.SyscallN(darwinGL.symGLFenceSync, uintptr(glSyncGPUCommandsComplete), 0)
+-		if fence != 0 {
++	if !softwareGL && darwinGL.glFenceSync != nil && darwinGL.glClientWaitSync != nil && darwinGL.glDeleteSync != nil {
++		if fence := darwinGL.glFenceSync(glSyncGPUCommandsComplete, 0); fence != 0 {
+ 			// Explicitly flush so CGL always publishes FBO writes to the
+ 			// IOSurface even when glClientWaitSync returns GL_ALREADY_SIGNALED.
+-			purego.SyscallN(darwinGL.symGLFlush)
+-			status, _, _ := purego.SyscallN(darwinGL.symGLClientWaitSync, fence, uintptr(glSyncFlushCommandsBit), uintptr(fenceWaitTimeoutNS))
+-			purego.SyscallN(darwinGL.symGLDeleteSync, fence)
+-			if uint32(status) == glAlreadySignaled || uint32(status) == glConditionSatisfied {
++			darwinGL.glFlush()
++			status := darwinGL.glClientWaitSync(fence, glSyncFlushCommandsBit, fenceWaitTimeoutNS)
++			darwinGL.glDeleteSync(fence)
++			if status == glAlreadySignaled || status == glConditionSatisfied {
+ 				return
+ 			}
+ 		}
+ 	}
+-	purego.SyscallN(darwinGL.symGLFinish)
++	darwinGL.glFinish()
+ }
+ 
+ // surfacePool manages IOSurface+FBO slots for darwinRenderer, caching the
+diff --git a/renderer_sw.go b/renderer_sw.go
+index 6d37525..1fed086 100644
+--- a/renderer_sw.go
++++ b/renderer_sw.go
+@@ -3,6 +3,7 @@ package player
+ import (
+ 	"fmt"
+ 	"image"
++	"os"
+ 	"runtime"
+ 	"strings"
+ 	"sync"
+@@ -155,6 +156,9 @@ type swRenderer struct {
+ 	colorMatrix ui.YUVMatrix
+ 	fullRange   bool
+ 
++	// hint feeds pickMatrixByHint when libmpv reports no colormatrix.
++	hint videoHint
++
+ 	activeFormat atomic.Int32
+ }
+ 
+@@ -172,14 +176,61 @@ func (r *swRenderer) SetColorSpace(matrix ui.YUVMatrix, known, fullRange bool) {
+ 	}
+ }
+ 
++// SetVideoHint records the colour/format hints libmpv reports alongside the
++// stream, so the fallback matrix can tell HDR/UHD and padded 4:3 SD apart
++// instead of guessing by pixel count alone.
++func (r *swRenderer) SetVideoHint(hint videoHint) {
++	r.frameMu.Lock()
++	changed := r.hint != hint
++	known := r.colorKnown
++	r.hint = hint
++	r.frameMu.Unlock()
++	if changed && !known && swFormatMode(r.activeFormat.Load()) == swFormatNV12 {
++		r.RequestRedraw()
++	}
++}
++
+ func (r *swRenderer) resolveColorSpace(w, h int) (ui.YUVMatrix, bool) {
+ 	r.frameMu.Lock()
+-	known, matrix, full := r.colorKnown, r.colorMatrix, r.fullRange
++	known, matrix, full, hint := r.colorKnown, r.colorMatrix, r.fullRange, r.hint
+ 	r.frameMu.Unlock()
++	if forced, ok := forcedColorMatrix(); ok {
++		matrix, known = forced, true
++	}
++	if f, ok := forcedFullRange(); ok {
++		full = f
++	}
+ 	if known {
+ 		return matrix, full
+ 	}
+-	return defaultYUVMatrix(w, h), full
++	return pickMatrixByHint(w, h, hint), full
++}
++
++// forcedColorMatrix reads the local diagnostic overrides that pin the
++// YUV→RGB matrix (XIAOMU_COLOR_MATRIX=bt601|bt709|bt2020) or the sample
++// range (XIAOMU_COLOR_RANGE=full|limited), for telling whether the GPU
++// conversion really follows libmpv's reported color space.
++func forcedColorMatrix() (ui.YUVMatrix, bool) {
++	switch strings.ToLower(strings.TrimSpace(os.Getenv("XIAOMU_COLOR_MATRIX"))) {
++	case "bt601", "bt.601", "601":
++		return ui.BT601, true
++	case "bt709", "bt.709", "709":
++		return ui.BT709, true
++	case "bt2020", "bt.2020", "2020":
++		return ui.BT2020, true
++	}
++	return 0, false
++}
++
++// forcedFullRange overrides the sample range likewise.
++func forcedFullRange() (bool, bool) {
++	switch strings.ToLower(strings.TrimSpace(os.Getenv("XIAOMU_COLOR_RANGE"))) {
++	case "full", "pc":
++		return true, true
++	case "limited", "tv":
++		return false, true
++	}
++	return false, false
+ }
+ 
+ func newSWRenderer(client *mpv.Client, onFrame func()) (*swRenderer, error) {
+@@ -217,6 +268,9 @@ func (r *swRenderer) ImageSource() ui.ImageSource {
+ 	if bm == nil {
+ 		return nil
+ 	}
++	if bw, bh := bm.Size(); true {
++		logVideoFrame(r.lastW, r.lastH, bw, bh)
++	}
+ 	return bm
+ }
+ 
+@@ -235,6 +289,7 @@ func (r *swRenderer) applyFrameToBitmapLocked(f *swFrameBuf) {
+ 		if f.rgba == nil {
+ 			return
+ 		}
++		dumpRGBAFrame(f.rgba)
+ 		if r.bitmap == nil {
+ 			r.bitmap = ui.NewBitmap(f.rgba)
+ 		} else {
+@@ -317,7 +372,13 @@ func (r *swRenderer) run(ready chan<- error) {
+ // probeSWFormat checks whether the loaded libmpv accepts NV12 for
+ // MPV_RENDER_API_TYPE_SW (preferred for ui.Bitmap.UpdateYUV) and otherwise
+ // selects RGBA (for ui.Bitmap.Update).
++//
++// Local patch: XIAOMU_SW_RGBA=1 forces the RGBA path, to tell whether a
++// garbled picture comes from the NV12 output/conversion.
+ func probeSWFormat(rctx *mpv.RenderContext) swFormatMode {
++	if os.Getenv("XIAOMU_SW_RGBA") == "1" {
++		return swFormatRGBA
++	}
+ 	var probe swFrameBuf
+ 	if err := renderSWNV12(rctx, &probe, 4, 4, ui.BT601, false, false); err == nil {
+ 		return swFormatNV12
+@@ -332,7 +393,7 @@ func renderSWNV12(rctx *mpv.RenderContext, buf *swFrameBuf, w, h int, matrix ui.
+ 	if blockForTargetTime {
+ 		block = 1
+ 	}
+-	params := [6]mpv.RenderParam{
++	params := []mpv.RenderParam{
+ 		{Type: mpv.RenderParamSWSize, Data: unsafe.Pointer(&size[0])},
+ 		{Type: mpv.RenderParamSWFormat, Data: unsafe.Pointer(&swFmtNV12[0])},
+ 		{Type: mpv.RenderParamSWStride, Data: unsafe.Pointer(&stride)},
+@@ -340,7 +401,7 @@ func renderSWNV12(rctx *mpv.RenderContext, buf *swFrameBuf, w, h int, matrix ui.
+ 		{Type: mpv.RenderParamBlockForTargetTime, Data: unsafe.Pointer(&block)},
+ 		{Type: mpv.RenderParamInvalid},
+ 	}
+-	err := rctx.Render(params[:])
++	err := rctx.Render(params)
+ 	runtime.KeepAlive(&size)
+ 	runtime.KeepAlive(&stride)
+ 	runtime.KeepAlive(&block)
+@@ -355,7 +416,7 @@ func renderSWRGBA(rctx *mpv.RenderContext, buf *swFrameBuf, w, h int, blockForTa
+ 	if blockForTargetTime {
+ 		block = 1
+ 	}
+-	params := [6]mpv.RenderParam{
++	params := []mpv.RenderParam{
+ 		{Type: mpv.RenderParamSWSize, Data: unsafe.Pointer(&size[0])},
+ 		{Type: mpv.RenderParamSWFormat, Data: unsafe.Pointer(&swFmtRGB0[0])},
+ 		{Type: mpv.RenderParamSWStride, Data: unsafe.Pointer(&stride)},
+@@ -363,7 +424,7 @@ func renderSWRGBA(rctx *mpv.RenderContext, buf *swFrameBuf, w, h int, blockForTa
+ 		{Type: mpv.RenderParamBlockForTargetTime, Data: unsafe.Pointer(&block)},
+ 		{Type: mpv.RenderParamInvalid},
+ 	}
+-	err := rctx.Render(params[:])
++	err := rctx.Render(params)
+ 	runtime.KeepAlive(&size)
+ 	runtime.KeepAlive(&stride)
+ 	runtime.KeepAlive(&block)
+@@ -375,7 +436,18 @@ func renderSWRGBA(rctx *mpv.RenderContext, buf *swFrameBuf, w, h int, blockForTa
+ }
+ 
+ func fillOpaqueAlpha(pix []byte) {
+-	fillOpaqueAlphaParallel(pix)
++	// Set four alpha bytes per iteration without reading the RGB bytes.
++	for len(pix) >= 16 {
++		chunk := pix[:16]
++		chunk[3] = 0xff
++		chunk[7] = 0xff
++		chunk[11] = 0xff
++		chunk[15] = 0xff
++		pix = pix[16:]
++	}
++	for i := 3; i < len(pix); i += 4 {
++		pix[i] = 0xff
++	}
+ }
+ 
+ func clampRenderDim(v int) int {
+diff --git a/renderer_worker.go b/renderer_worker.go
+index c6d80ce..0fcee61 100644
+--- a/renderer_worker.go
++++ b/renderer_worker.go
+@@ -49,7 +49,7 @@ func (r *renderWorker) SetViewportSize(w, h int) { r.setSize(&r.viewport, w, h)
+ 
+ func (r *renderWorker) SetVideoSize(w, h int) { r.setSize(&r.video, w, h) }
+ 
+-func (r *renderWorker) setSize(size *renderSize, w, h int) bool {
++func (r *renderWorker) setSize(size *renderSize, w, h int) {
+ 	if r.software {
+ 		w, h = normalizeSWDim(w, h)
+ 	} else {
+@@ -63,7 +63,6 @@ func (r *renderWorker) setSize(size *renderSize, w, h int) bool {
+ 	if changed {
+ 		r.RequestRedraw()
+ 	}
+-	return changed
+ }
+ 
+ func (r *renderWorker) SetMaxSWRenderDim(maxDim int) {
+diff --git a/screenshot.go b/screenshot.go
+index 5f28e8f..2c69949 100644
+--- a/screenshot.go
++++ b/screenshot.go
+@@ -5,25 +5,8 @@ import (
+ 	"fmt"
+ 	"image"
+ 	"strings"
+-	"unsafe"
+-
+-	"github.com/arixbit/mygo-player/internal/mpv"
+ )
+ 
+-type surfaceReader interface {
+-	ReadLastSurfaceRGBA() (*image.RGBA, bool)
+-}
+-
+-type screenshotCache struct {
+-	valid    bool
+-	mode     ScreenshotMode
+-	gen      uint64
+-	frameNum int64
+-	timePos  float64
+-	w, h     int
+-	pix      []byte
+-}
+-
+ // Screenshot captures the current video frame in memory as an *image.RGBA
+ // without writing any temporary files to disk. By default mode is
+ // ScreenshotSubtitles (video with subtitles blended on top).
+@@ -38,219 +21,16 @@ func (p *Player) Screenshot(mode ...ScreenshotMode) (*image.RGBA, error) {
+ 		return nil, fmt.Errorf("player: invalid screenshot mode %q", m)
+ 	}
+ 
+-	var img *image.RGBA
++	var raw any
+ 	err := p.withCommand(func() error {
+-		// Fast path 1: verified paused unchanged frame cache.
+-		// Validates both Player's internal visual generation counter and
+-		// libmpv's live pause/frame/timestamp state before returning an
+-		// independent caller-owned copy via parallel memory copy.
+-		if cached, ok := p.tryPausedScreenshotCacheLocked(m); ok {
+-			img = cached
+-			return nil
+-		}
+-
+-		genBefore := p.visualGen.Load()
+-
+-		// Fast path 2: on macOS, ScreenshotWindow matches the fence-synced
+-		// OpenGL->IOSurface output bit-for-bit (0 diff bytes). Reading
+-		// directly from unified memory via IOSurfaceLock + NEON parallel
+-		// swizzle eliminates libmpv's ~50ms OpenGL glReadPixels stall even
+-		// on live changing frames without needing any cache copy.
+-		if m == ScreenshotWindow {
+-			p.mu.RLock()
+-			loaded := p.fileLoaded
+-			p.mu.RUnlock()
+-			if loaded {
+-				if sr, ok := p.renderer.(surfaceReader); ok {
+-					if surfImg, ok := sr.ReadLastSurfaceRGBA(); ok {
+-						img = surfImg
+-						return nil
+-					}
+-				}
+-			}
+-		}
+-
+-		// Cold path: fused C-to-Go NEON+parallel swizzle directly from C
+-		// mpv_byte_array memory without allocating a Go map or copying the
+-		// raw 33MB buffer twice.
+-		var cmdArgs [2]string
+-		cmdArgs[0] = "screenshot-raw"
+-		cmdArgs[1] = string(m)
+-		err := p.client.WithCommandNode(cmdArgs[:], func(result mpv.Node) error {
+-			var derr error
+-			img, derr = decodeScreenshotRawNode(result)
+-			return derr
+-		})
+-		if err != nil {
+-			return err
+-		}
+-		p.storePausedScreenshotCacheLocked(m, genBefore, img)
+-		return nil
++		var err error
++		raw, err = p.client.CommandNode("screenshot-raw", string(m))
++		return err
+ 	})
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	return img, nil
+-}
+-
+-// tryPausedScreenshotCacheLocked returns a fresh independent *image.RGBA copy
+-// if the player is paused on the exact same frame as the cached screenshot.
+-// Caller holds p.cmdMu.
+-func (p *Player) tryPausedScreenshotCacheLocked(m ScreenshotMode) (*image.RGBA, bool) {
+-	c := &p.ssCache
+-	if !c.valid {
+-		return nil, false
+-	}
+-	gen := p.visualGen.Load()
+-	if c.gen != gen {
+-		// Mark invalid but keep backing buffer for paused scrubbing reuse;
+-		// Play/Open/Stop/Close release c.pix immediately.
+-		c.valid = false
+-		return nil, false
+-	}
+-	if c.mode != m {
+-		return nil, false
+-	}
+-	paused, err := p.client.GetPropertyFlag("pause")
+-	if err != nil || !paused {
+-		p.ssCache = screenshotCache{}
+-		return nil, false
+-	}
+-	frameNum, okF := p.client.TryGetPropertyInt64("estimated-frame-number")
+-	timePos, okT := p.client.TryGetPropertyFloat64("time-pos")
+-	if !okF || !okT || frameNum != c.frameNum || timePos != c.timePos {
+-		c.valid = false
+-		return nil, false
+-	}
+-	pix := make([]byte, len(c.pix))
+-	copyBytesParallel(pix, c.pix)
+-	return &image.RGBA{
+-		Pix:    pix,
+-		Stride: c.w * 4,
+-		Rect:   image.Rect(0, 0, c.w, c.h),
+-	}, true
+-}
+-
+-// storePausedScreenshotCacheLocked snapshots img into p.ssCache when the player
+-// is paused and no visual mutation occurred during capture. Caller holds p.cmdMu.
+-func (p *Player) storePausedScreenshotCacheLocked(m ScreenshotMode, genBefore uint64, img *image.RGBA) {
+-	if img == nil || len(img.Pix) == 0 {
+-		return
+-	}
+-	if p.visualGen.Load() != genBefore {
+-		return
+-	}
+-	paused, err := p.client.GetPropertyFlag("pause")
+-	if err != nil || !paused {
+-		return
+-	}
+-	frameNum, okF := p.client.TryGetPropertyInt64("estimated-frame-number")
+-	timePos, okT := p.client.TryGetPropertyFloat64("time-pos")
+-	if !okF || !okT {
+-		return
+-	}
+-	// Keep an owned private copy so caller mutations to img.Pix never affect the cache.
+-	buf := p.ssCache.pix
+-	if cap(buf) < len(img.Pix) {
+-		buf = make([]byte, len(img.Pix))
+-	} else {
+-		buf = buf[:len(img.Pix)]
+-	}
+-	copyBytesParallel(buf, img.Pix)
+-	b := img.Bounds()
+-	p.ssCache = screenshotCache{
+-		valid:    true,
+-		mode:     m,
+-		gen:      genBefore,
+-		frameNum: frameNum,
+-		timePos:  timePos,
+-		w:        b.Dx(),
+-		h:        b.Dy(),
+-		pix:      buf,
+-	}
+-}
+-
+-// decodeScreenshotRawNode converts libmpv's C mpv_node screenshot-raw payload
+-// directly into a freshly allocated *image.RGBA in a single fused SIMD/parallel
+-// pass, avoiding an intermediate Go map and an extra full-frame byte copy.
+-func decodeScreenshotRawNode(root mpv.Node) (*image.RGBA, error) {
+-	if root.Format != mpv.FormatNodeMap {
+-		return nil, errors.New("player: screenshot-raw returned unexpected payload")
+-	}
+-	p := root.Ptr()
+-	if p == nil {
+-		return nil, errors.New("player: screenshot-raw returned unexpected payload")
+-	}
+-	list := (*mpv.NodeList)(p)
+-	if list.Num <= 0 || list.Values == nil || list.Keys == nil {
+-		return nil, errors.New("player: screenshot-raw returned unexpected payload")
+-	}
+-
+-	var w, h, stride int64
+-	var format string
+-	var dataPtr unsafe.Pointer
+-	var dataLen int
+-
+-	vals := unsafe.Slice(list.Values, int(list.Num))
+-	keys := unsafe.Slice(list.Keys, int(list.Num))
+-	for i := range vals {
+-		k := keys[i]
+-		v := vals[i]
+-		switch {
+-		case mpv.CStringEquals(k, "w"):
+-			w = nodeAsInt64(v)
+-		case mpv.CStringEquals(k, "h"):
+-			h = nodeAsInt64(v)
+-		case mpv.CStringEquals(k, "stride"):
+-			stride = nodeAsInt64(v)
+-		case mpv.CStringEquals(k, "format"):
+-			if v.Format == mpv.FormatString || v.Format == mpv.FormatOSDString {
+-				format = strings.ToLower(mpv.GoString(v.Ptr()))
+-			}
+-		case mpv.CStringEquals(k, "data"):
+-			if v.Format == mpv.FormatByteArray && v.Ptr() != nil {
+-				ba := (*mpv.ByteArray)(v.Ptr())
+-				dataPtr = ba.Data
+-				dataLen = int(ba.Size)
+-			}
+-		}
+-	}
+-
+-	if w <= 0 || w > int64(dataLen)/4 || h <= 0 || stride < w*4 || h-1 > (int64(dataLen)-w*4)/stride || dataPtr == nil {
+-		return nil, fmt.Errorf("player: invalid screenshot dimensions %dx%d (stride=%d, bytes=%d)", w, h, stride, dataLen)
+-	}
+-
+-	var bgr, opaque bool
+-	switch format {
+-	case "bgr0":
+-		bgr, opaque = true, true
+-	case "bgra":
+-		bgr, opaque = true, false
+-	case "rgb0":
+-		bgr, opaque = false, true
+-	case "rgba":
+-		bgr, opaque = false, false
+-	default:
+-		return nil, fmt.Errorf("player: unsupported screenshot pixel format %q", format)
+-	}
+-
+-	rowBytes := int(w * 4)
+-	pixLen := rowBytes * int(h)
+-	pix := make([]byte, pixLen)
+-	src := unsafe.Slice((*byte)(dataPtr), dataLen)
+-	swizzleRowsNonOverlapping(pix, src, int(h), rowBytes, int(stride), bgr, opaque)
+-	return &image.RGBA{Pix: pix, Stride: rowBytes, Rect: image.Rect(0, 0, int(w), int(h))}, nil
+-}
+-
+-func nodeAsInt64(n mpv.Node) int64 {
+-	switch n.Format {
+-	case mpv.FormatInt64:
+-		return n.Int64()
+-	case mpv.FormatDouble:
+-		return int64(n.Float64())
+-	default:
+-		return 0
+-	}
++	return decodeScreenshotNode(raw)
+ }
+ 
+ func decodeScreenshotNode(raw any) (*image.RGBA, error) {
+@@ -258,51 +38,45 @@ func decodeScreenshotNode(raw any) (*image.RGBA, error) {
+ 	if !ok {
+ 		return nil, errors.New("player: screenshot-raw returned unexpected payload")
+ 	}
+-	w := asInt64(m["w"])
+-	h := asInt64(m["h"])
+-	stride := asInt64(m["stride"])
++	w := int(asInt64(m["w"]))
++	h := int(asInt64(m["h"]))
++	stride := int(asInt64(m["stride"]))
+ 	format := strings.ToLower(asString(m["format"]))
+ 	data, _ := m["data"].([]byte)
+-	if w <= 0 || w > int64(len(data))/4 || h <= 0 || stride < w*4 || h-1 > (int64(len(data))-w*4)/stride {
++	if w <= 0 || h <= 0 || stride < w*4 || len(data) < stride*(h-1)+w*4 {
+ 		return nil, fmt.Errorf("player: invalid screenshot dimensions %dx%d (stride=%d, bytes=%d)", w, h, stride, len(data))
+ 	}
+ 
++	img := image.NewRGBA(image.Rect(0, 0, w, h))
+ 	switch format {
+-	case "bgr0", "bgra", "rgb0", "rgba":
+-	default:
+-		return nil, fmt.Errorf("player: unsupported screenshot pixel format %q", format)
+-	}
+-
+-	// CommandNode copies libmpv's byte array into an owned Go buffer. Compact
+-	// padded rows forward so the finished RGBA can reuse that storage.
+-	rowBytes := int(w * 4)
+-	pixLen := rowBytes * int(h)
+-	pix := data[:pixLen:pixLen]
+-	img := &image.RGBA{Pix: pix, Stride: rowBytes, Rect: image.Rect(0, 0, int(w), int(h))}
+-	bgr := format == "bgr0" || format == "bgra"
+-	opaque := format == "bgr0" || format == "rgb0"
+-	if stride == int64(rowBytes) {
+-		if bgr {
+-			swizzleBGRContiguous(pix, data[:pixLen], opaque)
+-		} else if opaque {
+-			fillOpaqueAlpha(pix)
++	case "bgr0", "bgra":
++		opaque := format == "bgr0"
++		for y := range h {
++			src := data[y*stride : y*stride+w*4]
++			dst := img.Pix[y*img.Stride : y*img.Stride+w*4]
++			for x := 0; x < w*4; x += 4 {
++				dst[x] = src[x+2]
++				dst[x+1] = src[x+1]
++				dst[x+2] = src[x]
++				if opaque {
++					dst[x+3] = 0xff
++				} else {
++					dst[x+3] = src[x+3]
++				}
++			}
+ 		}
+-		return img, nil
+-	}
+-	// Strided in-place row compaction: rows overlap if processed out-of-order,
+-	// so iterate sequentially while using SIMD per row.
+-	for y := range int(h) {
+-		offset := int(int64(y) * stride)
+-		src := data[offset : offset+rowBytes]
+-		dst := pix[y*rowBytes : (y+1)*rowBytes]
+-		if bgr {
+-			swizzleBGRChunk(dst, src, opaque)
+-		} else {
++	case "rgb0", "rgba":
++		opaque := format == "rgb0"
++		for y := range h {
++			src := data[y*stride : y*stride+w*4]
++			dst := img.Pix[y*img.Stride : y*img.Stride+w*4]
+ 			copy(dst, src)
+ 			if opaque {
+-				fillOpaqueAlphaChunk(dst)
++				fillOpaqueAlpha(dst)
+ 			}
+ 		}
++	default:
++		return nil, fmt.Errorf("player: unsupported screenshot pixel format %q", format)
+ 	}
+ 	return img, nil
+ }
+diff --git a/stats.go b/stats.go
+index dc40c8f..e9f8279 100644
+--- a/stats.go
++++ b/stats.go
+@@ -2,27 +2,6 @@ package player
+ 
+ import "strings"
+ 
+-type statsMetaCache struct {
+-	valid           bool
+-	gen             uint64
+-	FileFormat      string
+-	VideoCodec      string
+-	VideoWidth      int
+-	VideoHeight     int
+-	VideoFPS        float64
+-	PixelFormat     string
+-	HWPixelFormat   string
+-	HWDec           string
+-	ColorMatrix     string
+-	ColorPrimaries  string
+-	ColorTransfer   string
+-	ColorLevels     string
+-	HDR             bool
+-	AudioCodec      string
+-	AudioChannels   int
+-	AudioSampleRate int
+-}
+-
+ // Stats queries live technical playback telemetry (codecs, frame rates, drops,
+ // hardware decoding, color/HDR metadata, audio format, A/V sync, and cache
+ // state) on demand without adding per-frame event overhead.
+@@ -30,109 +9,64 @@ func (p *Player) Stats() (PlaybackStats, error) {
+ 	var st PlaybackStats
+ 	err := p.withCommand(func() error {
+ 		c := p.client
+-		gen := p.statsMetaGen.Load()
+-		mc := &p.statsMeta
+-		if !mc.valid || mc.gen != gen {
+-			var next statsMetaCache
+-			next.FileFormat, _ = c.GetPropertyString("file-format")
+-			next.VideoCodec, _ = c.GetPropertyString("video-codec")
+-			if v, err := c.GetPropertyInt64("video-params/dw"); err == nil {
+-				next.VideoWidth = int(v)
+-			}
+-			if v, err := c.GetPropertyInt64("video-params/dh"); err == nil {
+-				next.VideoHeight = int(v)
+-			}
+-			if v, err := c.GetPropertyFloat64("container-fps"); err == nil {
+-				next.VideoFPS = v
+-			}
+-			next.PixelFormat, _ = c.GetPropertyString("video-params/pixelformat")
+-			next.HWPixelFormat, _ = c.GetPropertyString("video-params/hw-pixelformat")
+-			next.HWDec, _ = c.GetPropertyString("hwdec-current")
+-			next.ColorMatrix, _ = c.GetPropertyString("video-params/colormatrix")
+-			next.ColorPrimaries, _ = c.GetPropertyString("video-params/primaries")
+-			next.ColorTransfer, _ = c.GetPropertyString("video-params/gamma")
+-			next.ColorLevels, _ = c.GetPropertyString("video-params/colorlevels")
+-			next.HDR = isHDRTransfer(next.ColorTransfer)
+-
+-			next.AudioCodec, _ = c.GetPropertyString("audio-codec")
+-			if v, err := c.GetPropertyInt64("audio-params/channel-count"); err == nil {
+-				next.AudioChannels = int(v)
+-			}
+-			if v, err := c.GetPropertyInt64("audio-params/samplerate"); err == nil {
+-				next.AudioSampleRate = int(v)
+-			}
+-			// Only cache once the file is loaded, active track decoders have
+-			// populated metadata, and no invalidation raced with our query.
+-			p.mu.RLock()
+-			loaded := p.fileLoaded
+-			var expectVideo, expectAudio bool
+-			for _, tr := range p.snap.Tracks {
+-				if !tr.Selected {
+-					continue
+-				}
+-				switch tr.Type {
+-				case TrackVideo:
+-					expectVideo = true
+-				case TrackAudio:
+-					expectAudio = true
+-				}
+-			}
+-			p.mu.RUnlock()
+-			ready := loaded && next.FileFormat != "" &&
+-				(next.VideoCodec != "" || next.AudioCodec != "") &&
+-				(!expectVideo || (next.VideoCodec != "" && next.VideoWidth > 0)) &&
+-				(!expectAudio || (next.AudioCodec != "" && next.AudioSampleRate > 0))
+-			if ready && p.statsMetaGen.Load() == gen {
+-				next.valid = true
+-				next.gen = gen
+-			}
+-			*mc = next
++		st.FileFormat, _ = c.GetPropertyString("file-format")
++		st.VideoCodec, _ = c.GetPropertyString("video-codec")
++		if v, err := c.GetPropertyInt64("video-params/dw"); err == nil {
++			st.VideoWidth = int(v)
+ 		}
+-
+-		st.FileFormat = mc.FileFormat
+-		st.VideoCodec = mc.VideoCodec
+-		st.VideoWidth = mc.VideoWidth
+-		st.VideoHeight = mc.VideoHeight
+-		st.VideoFPS = mc.VideoFPS
+-		st.PixelFormat = mc.PixelFormat
+-		st.HWPixelFormat = mc.HWPixelFormat
+-		st.HWDec = mc.HWDec
+-		st.ColorMatrix = mc.ColorMatrix
+-		st.ColorPrimaries = mc.ColorPrimaries
+-		st.ColorTransfer = mc.ColorTransfer
+-		st.ColorLevels = mc.ColorLevels
+-		st.HDR = mc.HDR
+-		st.AudioCodec = mc.AudioCodec
+-		st.AudioChannels = mc.AudioChannels
+-		st.AudioSampleRate = mc.AudioSampleRate
+-
+-		// Always query live dynamic playback telemetry fresh without error-path allocations.
+-		if v, ok := c.TryGetPropertyFloat64("estimated-vf-fps"); ok {
++		if v, err := c.GetPropertyInt64("video-params/dh"); err == nil {
++			st.VideoHeight = int(v)
++		}
++		if v, err := c.GetPropertyFloat64("container-fps"); err == nil {
++			st.VideoFPS = v
++		}
++		if v, err := c.GetPropertyFloat64("estimated-vf-fps"); err == nil {
+ 			st.EstimatedFPS = v
+ 		}
+-		if v, ok := c.TryGetPropertyFloat64("video-bitrate"); ok && v > 0 {
++		if v, err := c.GetPropertyFloat64("video-bitrate"); err == nil && v > 0 {
+ 			st.VideoBitrate = int64(v)
+ 		}
+-		if v, ok := c.TryGetPropertyFloat64("audio-bitrate"); ok && v > 0 {
++		st.PixelFormat, _ = c.GetPropertyString("video-params/pixelformat")
++		st.HWPixelFormat, _ = c.GetPropertyString("video-params/hw-pixelformat")
++		st.HWDec, _ = c.GetPropertyString("hwdec-current")
++		st.ColorMatrix, _ = c.GetPropertyString("video-params/colormatrix")
++		st.ColorPrimaries, _ = c.GetPropertyString("video-params/primaries")
++		st.ColorTransfer, _ = c.GetPropertyString("video-params/gamma")
++		st.ColorLevels, _ = c.GetPropertyString("video-params/colorlevels")
++		st.HDR = isHDRTransfer(st.ColorTransfer)
++
++		st.AudioCodec, _ = c.GetPropertyString("audio-codec")
++		if v, err := c.GetPropertyInt64("audio-params/channel-count"); err == nil {
++			st.AudioChannels = int(v)
++		}
++		if v, err := c.GetPropertyInt64("audio-params/samplerate"); err == nil {
++			st.AudioSampleRate = int(v)
++		}
++		if v, err := c.GetPropertyFloat64("audio-bitrate"); err == nil && v > 0 {
+ 			st.AudioBitrate = int64(v)
+ 		}
+-		if v, ok := c.TryGetPropertyInt64("frame-drop-count"); ok {
++
++		if v, err := c.GetPropertyInt64("frame-drop-count"); err == nil {
+ 			st.DroppedFrames = v
+ 		}
+-		if v, ok := c.TryGetPropertyInt64("decoder-frame-drop-count"); ok {
++		if v, err := c.GetPropertyInt64("decoder-frame-drop-count"); err == nil {
+ 			st.DecoderDrops = v
+ 		}
+-		if v, ok := c.TryGetPropertyFloat64("avsync"); ok {
++		if v, err := c.GetPropertyFloat64("avsync"); err == nil {
+ 			st.AVSync = durationFromSeconds(v)
+ 		}
+-		if v, ok := c.TryGetPropertyFloat64("demuxer-cache-duration"); ok && v > 0 {
++		if v, err := c.GetPropertyFloat64("demuxer-cache-duration"); err == nil && v > 0 {
+ 			st.CacheDuration = durationFromSeconds(v)
+ 		}
+-		if v, ok := c.TryGetPropertyInt64("cache-speed"); ok && v > 0 {
++		if v, err := c.GetPropertyInt64("cache-speed"); err == nil && v > 0 {
+ 			st.CacheSpeed = v
+ 		}
+-		if fw, ok, err := c.GetPropertyNodeMapInt64("demuxer-cache-state", "fw-bytes"); err == nil && ok && fw > 0 {
+-			st.CacheBytes = fw
++		if raw, err := c.GetPropertyNode("demuxer-cache-state"); err == nil {
++			if m, ok := raw.(map[string]any); ok {
++				if fw := asInt64(m["fw-bytes"]); fw > 0 {
++					st.CacheBytes = fw
++				}
++			}
+ 		}
+ 		return nil
+ 	})
+diff --git a/track.go b/track.go
+index 8dafc39..e87bb50 100644
+--- a/track.go
++++ b/track.go
+@@ -17,12 +17,10 @@ import (
+ // purpose; callers that show several tracks with the same name can append
+ // them to tell the tracks apart.
+ func (t Track) DisplayName() string {
+-	var parts [3]string
+-	n := 0
++	var parts []string
+ 	lang := LanguageName(t.Lang)
+ 	if lang != "" {
+-		parts[n] = lang
+-		n++
++		parts = append(parts, lang)
+ 	}
+ 	title := strings.TrimSpace(t.Title)
+ 	file, raw := "", ""
+@@ -32,38 +30,20 @@ func (t Track) DisplayName() string {
+ 	// libmpv titles external subtitles by their file name, or the part of
+ 	// it that differs from the video ("srt", "en.srt"), which is noise;
+ 	// for a URL it includes the query, which may carry credentials.
+-	if file != "" && (title == "" || hasSuffixFold(raw, title) ||
++	if file != "" && (title == "" || strings.HasSuffix(strings.ToLower(raw), strings.ToLower(title)) ||
+ 		strings.Contains(t.ExternalFilename, "://") && inURL(title, t.ExternalFilename)) {
+ 		title = file
+ 	}
+ 	if title != "" && !strings.EqualFold(title, lang) && !strings.EqualFold(title, t.Lang) {
+-		parts[n] = title
+-		n++
++		parts = append(parts, title)
+ 	}
+ 	if t.Forced {
+-		parts[n] = "Forced"
+-		n++
++		parts = append(parts, "Forced")
+ 	}
+-	switch n {
+-	case 0:
++	if len(parts) == 0 {
+ 		return "Track " + strconv.FormatInt(t.ID, 10)
+-	case 1:
+-		return parts[0]
+-	case 2:
+-		return parts[0] + " · " + parts[1]
+-	default:
+-		return parts[0] + " · " + parts[1] + " · " + parts[2]
+ 	}
+-}
+-
+-func hasSuffixFold(s, suffix string) bool {
+-	if len(suffix) == 0 {
+-		return true
+-	}
+-	if len(s) < len(suffix) {
+-		return false
+-	}
+-	return strings.EqualFold(s[len(s)-len(suffix):], suffix)
++	return strings.Join(parts, " · ")
+ }
+ 
+ // externalName returns the name to show for an external track's file, and
+@@ -108,58 +88,18 @@ func inURL(title, u string) bool {
+ // no single language ("und", "mul", "mis", "zxx") and empty codes return "",
+ // so that callers fall back to the track's title.
+ func LanguageName(code string) string {
+-	c := strings.TrimSpace(code)
++	c := strings.ToLower(strings.TrimSpace(code))
+ 	if i := strings.IndexAny(c, "-_"); i > 0 {
+ 		c = c[:i]
+ 	}
+-	if len(c) == 0 {
+-		return ""
+-	}
+-	// Fast path for short ASCII codes (all ISO 639-1/2/3 codes are 2-3 ASCII letters):
+-	// lowercase into a stack buffer for zero-alloc map lookup.
+-	var lowBuf [16]byte
+-	if len(c) <= len(lowBuf) {
+-		ascii := true
+-		for i := range len(c) {
+-			b := c[i]
+-			if b >= 0x80 {
+-				ascii = false
+-				break
+-			}
+-			if b >= 'A' && b <= 'Z' {
+-				b += 'a' - 'A'
+-			}
+-			lowBuf[i] = b
+-		}
+-		if ascii {
+-			key := string(lowBuf[:len(c)]) // Go compiler does not allocate for map lookup or switch!
+-			switch key {
+-			case "und", "unk", "mis", "zxx", "mul":
+-				return ""
+-			}
+-			if name, ok := languageNames[key]; ok {
+-				return name
+-			}
+-			// Unknown code: return uppercased.
+-			for i := range len(c) {
+-				b := lowBuf[i]
+-				if b >= 'a' && b <= 'z' {
+-					b -= 'a' - 'A'
+-				}
+-				lowBuf[i] = b
+-			}
+-			return string(lowBuf[:len(c)])
+-		}
+-	}
+-	low := strings.ToLower(c)
+-	switch low {
++	switch c {
+ 	case "", "und", "unk", "mis", "zxx", "mul":
+ 		return ""
+ 	}
+-	if name, ok := languageNames[low]; ok {
++	if name, ok := languageNames[c]; ok {
+ 		return name
+ 	}
+-	return strings.ToUpper(low)
++	return strings.ToUpper(c)
+ }
+ 
+ var languageNames = map[string]string{
+diff --git a/view.go b/view.go
+index dc10cd6..4f30d28 100644
+--- a/view.go
++++ b/view.go
+@@ -46,6 +46,7 @@ func View(c *ui.Context, p *Player) ui.Element {
+ 		// Round to even dimensions to keep video/GPU scaling clean.
+ 		pw &^= 1
+ 		ph &^= 1
++		logVideoLayout(r.W, r.H, scale, pw, ph)
+ 		if pw > 0 && ph > 0 {
+ 			p.SetRenderSize(pw, ph)
+ 		}

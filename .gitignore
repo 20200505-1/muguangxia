@@ -1,0 +1,54 @@
+/build/
+/dist/
+# Copied next to the executable by scripts/build-windows.ps1.
+/mpv-2.dll
+/icon.png
+/.mygo/
+/.forks/
+/.idea/
+/cmd/zhangping/zhangping
+mygo_windows_*.syso
+*.exe
+*.apk
+.DS_Store
+mygo-update.key
+
+# 边下边播的分片，动辄几十 GB，绝不能进仓库。
+/resources/bt-cache/
+
+# 运行期状态、缓存、日志、台标图片缓存：每台机器都不一样，进仓库只会天天冲突。
+/resources/logs/
+/resources/cache/
+/resources/tv/
+/resources/history.json
+/resources/live_state.json
+/resources/search-history.json
+/resources/source-health.json
+/resources/source-latency.json
+/resources/live-quality.json
+/resources/quality-cache.json
+/resources/source-live.json
+/resources/source-cleanup.json
+/resources/source-playback.json
+/resources/source-memory.json
+/resources/series-skips.json
+/resources/web-last.json
+/resources/web-routes.json
+/resources/window-state.json
+
+# 手改配置前留的备份、打出来的安装包、随手截的图。
+*.bak
+*.bak2
+*.bak_*
+小幕_v*.zip
+/bar-crop.png
+
+resources/window-state.json.tmp
+resources/dns-result.json
+resources/web-dns.json
+resources/slow-sites.json
+/resources/window.json
+/resources/window.json.tmp
+/resources/downloads.json
+/resources/download-prefs.json
+/resources/mobile-progress.json

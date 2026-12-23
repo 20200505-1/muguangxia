@@ -1,0 +1,10 @@
+# Keep text files LF in the repository and in the working tree. Windows
+# checkouts used to turn every file into CRLF, which made `gofmt -l` list the
+# whole tree and every `git diff` look rewritten.
+* text=auto eol=lf
+
+*.exe binary
+*.dll binary
+*.syso binary
+*.png binary
+*.icns binary
