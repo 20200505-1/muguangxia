@@ -6,6 +6,8 @@
 #
 # 只打包软件本体（可执行文件、mpv 运行时、许可说明、图标、更新清单），
 # 不包含 resources 下的任何用户数据、直播源、影视源或网址。
+# GitHub Release 附件名会丢掉中文字符，所以程序附件用 muguangxia.exe，
+# update.json 里的 name 仍是本地文件名 幕光匣.exe，asset 指向远端附件名。
 # 生成的附件在 dist\release\v<version>\，用 -Publish 时会调用 gh 创建 Release。
 [CmdletBinding()]
 param(
@@ -62,26 +64,40 @@ New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 $manifestNames = @($exeName, 'mpv-2.dll', 'THIRD_PARTY_NOTICES.txt', 'icon.png')
 $files = @()
 foreach ($manifestName in $manifestNames) {
-    $srcName = if ($manifestName -eq $exeName -and $BridgeExeName) { $exeName } else { $manifestName }
-    $src = Join-Path $buildOut $srcName
+    $src = Join-Path $buildOut $manifestName
     if (-not (Test-Path -LiteralPath $src)) {
-        $src = Join-Path $root $srcName
+        $src = Join-Path $root $manifestName
     }
     if (-not (Test-Path -LiteralPath $src)) {
         if ($manifestName -eq 'mpv-2.dll') { continue }
         throw "缺少 $manifestName，无法生成更新清单。"
     }
-    $destName = $manifestName
-    if ($manifestName -eq $exeName -and $BridgeExeName) { $destName = $BridgeExeName }
-    Copy-Item -LiteralPath $src -Destination (Join-Path $outDir $destName) -Force
+    $entryName = $manifestName
+    $remoteName = $manifestName
+    $assetName = ''
+    if ($manifestName -eq $exeName) {
+        if ($BridgeExeName) {
+            # 旧版 0.1.3 只认 Zhangping.exe；清单和附件都用这个旧名字做过渡。
+            $entryName = $BridgeExeName
+            $remoteName = $BridgeExeName
+        } else {
+            # GitHub Release 附件名会丢掉中文：远端叫 muguangxia.exe，清单里
+            # 写明本地文件名是 幕光匣.exe，客户端下载后按本地名字覆盖。
+            $remoteName = 'muguangxia.exe'
+            $assetName = $remoteName
+        }
+    }
+    Copy-Item -LiteralPath $src -Destination (Join-Path $outDir $remoteName) -Force
     $hash = (Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash.ToLowerInvariant()
     $size = (Get-Item -LiteralPath $src).Length
-    $files += [ordered]@{ name = $destName; sha256 = $hash; size = $size }
+    $entry = [ordered]@{ name = $entryName; sha256 = $hash; size = $size }
+    if ($assetName) { $entry.asset = $assetName }
+    $files += $entry
 }
 if ($BridgeExeName) {
-    # 同时把新名字的 exe 放进附件，供新用户直接下载和安装包之外的绿色使用；
+    # 同时把新名字的程序放进附件（GitHub 附件名用 ASCII），供新用户直接下载；
     # 它不写进这次的 update.json，免得旧版 0.1.3 因为不认识新文件名而拒收。
-    Copy-Item -LiteralPath (Join-Path $buildOut $exeName) -Destination (Join-Path $outDir $exeName) -Force
+    Copy-Item -LiteralPath (Join-Path $buildOut $exeName) -Destination (Join-Path $outDir 'muguangxia.exe') -Force
 }
 
 $manifest = [ordered]@{
@@ -102,7 +118,8 @@ if ($Publish) {
     }
     $notePath = Join-Path $outDir 'notes.md'
     [System.IO.File]::WriteAllText($notePath, $Notes, $utf8)
-    $uploadNames = @('update.json') + @($files | ForEach-Object { $_.name }) + @($exeName, 'mpv-2.dll', 'icon.png') | Select-Object -Unique
+    $outNames = @(Get-ChildItem -LiteralPath $outDir -File | Where-Object { $_.Name -ne 'notes.md' } | ForEach-Object { $_.Name })
+    $uploadNames = @('update.json') + $outNames | Select-Object -Unique
     $uploadArgs = @()
     foreach ($n in $uploadNames) {
         $p = Join-Path $outDir $n

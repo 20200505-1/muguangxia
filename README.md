@@ -73,7 +73,7 @@ go tool mygo build -platform windows/amd64 -skip-installer       # 仅构建
 powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.3.1 -NotesFile CHANGELOG.md
 ```
 
-需要上传的 Release 附件：`update.json`、`幕光匣.exe`、`mpv-2.dll`（没变可以不带）、`THIRD_PARTY_NOTICES.txt`、`icon.png`，以及安装包 `muguangxia-setup-<版本>-amd64.exe`。从旧版 0.1.3 自动升级的过渡版本发布时，脚本加 `-BridgeExeName Zhangping.exe`，让旧客户端能先下到新版二进制，再由新版自己迁移成 `幕光匣.exe`。客户端的更新地址由 `cmd/zhangping/about.go` 里的 `githubRepo` 决定。
+需要上传的 Release 附件：`update.json`、`muguangxia.exe`（GitHub 附件名不支持中文，客户端的清单里用 `asset` 标明远端下载名，下载后保存为 `幕光匣.exe`）、`mpv-2.dll`（没变可以不带）、`THIRD_PARTY_NOTICES.txt`、`icon.png`，以及安装包 `muguangxia-setup-<版本>-amd64.exe`。从旧版 0.1.3 自动升级的过渡版本发布时，脚本加 `-BridgeExeName Zhangping.exe`，让旧客户端能先下到新版二进制，再由新版自己迁移成 `幕光匣.exe`。客户端的更新地址由 `cmd/zhangping/about.go` 里的 `githubRepo` 决定。安装包与构建输出不会打包 `resources` 下的任何用户数据、直播源、影视源或网址。
 
 ## 引用与许可
 

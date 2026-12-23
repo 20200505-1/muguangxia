@@ -29,9 +29,19 @@ import (
 // 替换清单里，更新不会碰它们。
 
 type releaseFile struct {
-	Name   string `json:"name"`
+	Name string `json:"name"` // 安装目录里的本地文件名
+	// Asset 是 GitHub Release 附件名。GitHub 会把附件名里的中文字符丢掉，
+	// 所以 幕光匣.exe 在远端用 ASCII 的 muguangxia.exe，下载后再存成本地名字。
+	Asset  string `json:"asset,omitempty"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+}
+
+func (f releaseFile) remoteName() string {
+	if f.Asset != "" {
+		return f.Asset
+	}
+	return f.Name
 }
 
 type releaseManifest struct {
@@ -178,6 +188,11 @@ func fetchReleaseManifest(ctx context.Context, client *http.Client, url string) 
 		}
 		if f.Size <= 0 || len(f.SHA256) != 64 {
 			return nil, fmt.Errorf("更新清单里 %s 的校验信息不完整", f.Name)
+		}
+		if f.Asset != "" {
+			if f.Asset == "." || f.Asset == ".." || strings.ContainsAny(f.Asset, `/\:`) {
+				return nil, fmt.Errorf("更新清单里 %s 的下载文件名不合法", f.Name)
+			}
 		}
 		if _, err := hex.DecodeString(f.SHA256); err != nil {
 			return nil, fmt.Errorf("更新清单里 %s 的校验值不合法", f.Name)
@@ -476,7 +491,7 @@ func (a *app) startUpdateDownloadMode(auto bool) {
 				st.status = "正在下载 " + f.Name + "…"
 			})
 			base := done
-			url := releaseAssetURL(m.Version, f.Name)
+			url := releaseAssetURL(m.Version, f.remoteName())
 			dest := filepath.Join(tmpDir, f.Name)
 			err := downloadUpdateFile(ctx, client, url, dest, f, func(n int64) {
 				if total <= 0 {
