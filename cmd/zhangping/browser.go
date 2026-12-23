@@ -980,7 +980,7 @@ func (a *app) importDialog(c *ui.Context) {
 		applyPane(panel, p, p.dialogMat)
 		applyDialogPanelPose(c, panel)
 		title := "添加片源"
-		hint := "粘贴影视配置或直播频道表地址。掌屏会自动识别类型，地址只保存在本机。"
+		hint := "粘贴影视配置或直播频道表地址。幕光匣会自动识别类型，地址只保存在本机。"
 		if a.library.root != nil {
 			title = "更换片源"
 			hint = "导入成功后启用新配置。原配置保留在片源管理，你的观看历史与追剧都会保留。"

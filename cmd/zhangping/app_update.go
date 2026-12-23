@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ import (
 // 更新说明、每个文件的 sha256 与大小），以及程序文件本身。客户端只拉这个
 // 清单，逐个比对本地文件的 sha256：一样的跳过，不一样的才下载，校验通过后
 // 由一个批处理脚本等进程退出再覆盖同目录同名文件，然后重启。用户数据
-// （resources / %APPDATA%\掌屏 下的直播源、影视源、网址、互传文件等）不在
+// （resources / %APPDATA%\zhangping 下的直播源、影视源、网址、互传文件等）不在
 // 替换清单里，更新不会碰它们。
 
 type releaseFile struct {
@@ -105,6 +106,37 @@ func versionNewer(latest, current string) bool {
 		}
 	}
 	return false
+}
+
+// updateErrorMessage 把底层网络/超时错误转成用户看得懂的中文提示；业务类
+// 错误（清单格式、校验失败等）本来就是中文，原样返回。
+func updateErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "连接 GitHub 超时，请检查网络后重试"
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "连接 GitHub 超时，请检查网络后重试"
+	}
+	var de *net.DNSError
+	if errors.As(err, &de) {
+		return "解析不到 GitHub 地址，请检查网络或 DNS 设置后重试"
+	}
+	var oe *net.OpError
+	if errors.As(err, &oe) {
+		return "连接 GitHub 失败，请检查网络或代理后重试"
+	}
+	msg := err.Error()
+	lower := strings.ToLower(msg)
+	for _, bad := range []string{"timeout", "timed out", "did not properly respond", "wsarecv", "connection refused", "connectex", "no such host", "network is unreachable", "eof"} {
+		if strings.Contains(lower, bad) {
+			return "连接 GitHub 失败，请检查网络或代理后重试"
+		}
+	}
+	return msg
 }
 
 // fetchReleaseManifest 拉取并校验 update.json。
@@ -322,7 +354,7 @@ func (a *app) startUpdateCheck() {
 			st.busy = false
 			st.checked = true
 			if err != nil {
-				st.err = err.Error()
+				st.err = updateErrorMessage(err)
 				st.status = ""
 				return
 			}
@@ -399,7 +431,7 @@ func (a *app) startUpdateDownload() {
 			if err != nil {
 				a.postUpdate(func() {
 					st.busy = false
-					st.err = err.Error()
+					st.err = updateErrorMessage(err)
 					st.status = ""
 				})
 				return

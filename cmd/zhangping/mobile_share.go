@@ -113,7 +113,7 @@ type mobileShareFile struct {
 	Note string    `json:"note,omitempty"`
 }
 
-// mobileShareList 列出「掌屏收件」里的文件：跟电脑互传页上那一栏是同一批。
+// mobileShareList 列出「幕光匣收件」里的文件：跟电脑互传页上那一栏是同一批。
 func (a *app) mobileShareList() []mobileShareFile {
 	out := make([]mobileShareFile, 0, 32)
 	dir := shareIncomingDir()
@@ -180,7 +180,7 @@ func (a *app) mobileShareSave(name, from string, body io.Reader) (mobileShareFil
 			Name: filepath.Base(path),
 			Size: n,
 			Dir:  shareIn,
-			From: "掌屏手机 · " + strings.TrimSpace(from),
+			From: "幕光匣手机 · " + strings.TrimSpace(from),
 			Path: path,
 			At:   time.Now(),
 		})

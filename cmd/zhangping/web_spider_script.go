@@ -88,7 +88,7 @@ const webSpiderScript = `(function () {
       var tries = 0;
       (function wait() {
         if (window.mygo && window.mygo.call) { resolve(window.mygo.call(method, args)); return; }
-        if (++tries > 120) { reject(new Error('掌屏桥接没有就绪，刷新一下页面再试')); return; }
+        if (++tries > 120) { reject(new Error('幕光匣桥接没有就绪，刷新一下页面再试')); return; }
         setTimeout(wait, 100);
       })();
     });

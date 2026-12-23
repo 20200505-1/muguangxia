@@ -12,7 +12,7 @@ const remotePage = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#07080a">
-<title>掌屏遥控</title>
+<title>幕光匣遥控</title>
 <style>
   :root {
     color-scheme: dark;
@@ -174,7 +174,7 @@ const remotePage = `<!doctype html>
 </head>
 <body>
 <div class="wrap">
-  <h1>掌屏遥控</h1>
+  <h1>幕光匣遥控</h1>
   <div class="sub">同一 Wi-Fi 下可用 · 地址里带配对码才能连上</div>
 
   <div class="card" id="nowCard">

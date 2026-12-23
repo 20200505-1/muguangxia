@@ -632,7 +632,7 @@ func (a *app) historyAvailable(e historyEntry) bool {
 		return ok
 	}
 	if e.Kind == historyKindWeb {
-		// 网站条目指向的是外部站点，能不能播取决于站点本身，掌屏这边没有
+		// 网站条目指向的是外部站点，能不能播取决于站点本身，幕光匣这边没有
 		// 片源配置可以核对，只要记下了详情页地址就一直允许续播。
 		return strings.TrimSpace(e.ConfigURL) != ""
 	}

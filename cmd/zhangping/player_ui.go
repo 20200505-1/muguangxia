@@ -2675,7 +2675,7 @@ func (a *app) panelSMBEpisodes(c *ui.Context, pad, panelContentH float32) {
 }
 
 // panelWebEpisodes lists the episodes the site page reported, so a site series
-// can be browsed and switched from inside 掌屏 instead of going back to the page.
+// can be browsed and switched from inside 幕光匣 instead of going back to the page.
 func (a *app) panelWebEpisodes(c *ui.Context, pad, panelContentH float32) {
 	episodes := a.playingWebEps
 	compact := panelContentH <= 285

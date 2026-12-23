@@ -868,7 +868,7 @@ func main() {
 		mygo.App.SetLocale("zh-Hans")
 		startW, startH := defaultWindowSize()
 		opts := mygo.WindowOptions{
-			Title:     "掌屏",
+			Title:     "幕光匣",
 			Width:     startW,
 			Height:    startH,
 			MinWidth:  640,

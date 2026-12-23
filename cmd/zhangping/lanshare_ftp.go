@@ -62,7 +62,7 @@ func (c *ftpConn) serve() {
 		c.closePasv()
 		_ = c.conn.Close()
 	}()
-	c.reply("220 掌屏 局域网共享 已就绪")
+	c.reply("220 幕光匣 局域网共享 已就绪")
 	for {
 		_ = c.conn.SetReadDeadline(time.Now().Add(30 * time.Minute))
 		line, err := c.r.ReadString('\n')

@@ -644,7 +644,7 @@ func renderShareCardView(c *ui.Context, spec shareCardSpec) {
 							Children(func() {
 								ui.Image(c, sidebarLogo).Fill().Fit(ui.Contain)
 							})
-						ui.Text(c, "掌屏").FontSize(15.5).Bold().TextColor(ui.RGB(243, 239, 231)).SingleLine()
+						ui.Text(c, "幕光匣").FontSize(15.5).Bold().TextColor(ui.RGB(243, 239, 231)).SingleLine()
 						ui.Text(c, "·").FontSize(12).TextColor(ui.RGBA(243, 239, 231, 0.26)).SingleLine()
 						ui.Text(c, shareBrandRole).FontSize(11.5).TextColor(ui.RGBA(243, 239, 231, 0.54)).SingleLine()
 					})
@@ -894,9 +894,9 @@ func (a *app) saveShareCard() {
 func shareDefaultFilename(title string) string {
 	clean := sanitizeShareFilename(title)
 	if clean == "" {
-		return "掌屏-分享卡片.png"
+		return "幕光匣-分享卡片.png"
 	}
-	return "掌屏-" + clean + ".png"
+	return "幕光匣-" + clean + ".png"
 }
 
 func sanitizeShareFilename(name string) string {

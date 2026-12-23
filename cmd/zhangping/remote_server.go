@@ -70,7 +70,7 @@ type remoteHooks struct {
 	// 手机上收藏的电脑上也看得到。
 	FavoriteList func() []mobileFavorite
 	FavoriteSet  func(name, pic string, add bool) error
-	// ShareList / ShareSave 让手机收发「掌屏收件」里的文件。
+	// ShareList / ShareSave 让手机收发「幕光匣收件」里的文件。
 	ShareList func() []mobileShareFile
 	ShareSave func(name, from string, body io.Reader) (mobileShareFile, error)
 	// Connected 在一台新手机连上来时回调一次（同一台机器 10 分钟内不重复报），

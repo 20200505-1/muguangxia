@@ -378,7 +378,7 @@ func (a *app) initUpdates() {
 		&mygo.MenuItem{Role: mygo.RoleQuit},
 	)
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-		{Label: "掌屏", Submenu: appItems},
+		{Label: "幕光匣", Submenu: appItems},
 		{Label: "文件", Submenu: fileItems},
 		{Role: mygo.RoleEditMenu},
 		{Role: mygo.RoleViewMenu},

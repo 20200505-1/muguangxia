@@ -238,7 +238,7 @@ func (s *localSend) portNow() int {
 }
 
 // loadIdentity 读回上次的身份；第一次跑就现造一个，顺手把别名定成
-// 「掌屏 · 电脑名」，别人手机上一眼知道是谁。
+// 「幕光匣 · 电脑名」，别人手机上一眼知道是谁。
 func (s *localSend) loadIdentity(dir string) error {
 	path := filepath.Join(dir, "localsend.json")
 	saved, err := readJSONFile[lsIdentity](path, "读取互传身份")
@@ -254,7 +254,11 @@ func (s *localSend) loadIdentity(dir string) error {
 		if host == "" {
 			host = "电脑"
 		}
-		saved.Alias = "掌屏 · " + host
+		saved.Alias = "幕光匣 · " + host
+	}
+	// 旧版把别名存成了「掌屏 · 电脑名」，改名后顺手迁到新品牌，免得手机端还显示旧名。
+	if strings.HasPrefix(saved.Alias, "掌屏") {
+		saved.Alias = "幕光匣" + strings.TrimPrefix(saved.Alias, "掌屏")
 	}
 	if err := writeJSONFile(path, saved); err != nil {
 		return err
@@ -403,7 +407,7 @@ func (s *localSend) notePeerPinned(info lsDeviceInfo, ip string, pinned bool) {
 	if info.Fingerprint == "" || info.Fingerprint == s.fingerprint {
 		return
 	}
-	// 同一台电脑上又开了一个掌屏、或者本机还跑着别的互传，它的名片会被当成
+	// 同一台电脑上又开了一个幕光匣、或者本机还跑着别的互传，它的名片会被当成
 	// 「附近的一台设备」列出来：地址是本机网卡的一律不认。手动填地址连上的
 	// 例外——那是用户自己点的名，照连。
 	if !pinned && isLocalIP(ip) {

@@ -56,7 +56,7 @@ type focusLayer struct {
 	glideStart   time.Time
 	// steadyPausedAt 记着窗口失焦（不在前台）的那一刻：失焦期间常亮光点不走、
 	// 不请帧，窗口回到前台时把这段暂停补进 steadyAnchor，光点从停下的地方
-	// 接着绕，不跳相位。看别的窗口时掌屏就完全不跑这 30fps 的重绘。
+	// 接着绕，不跳相位。看别的窗口时幕光匣就完全不跑这 30fps 的重绘。
 	steadyPausedAt time.Time
 	// noSteadyFlow 关掉侧栏常亮光点的绕行动画：只给骨架/待机测试用，让它们
 	// 还能单独断言页面内容加载完后不再请求帧（常驻光效是产品要的，不算泄漏）。
@@ -363,7 +363,7 @@ func (a *app) focusRingLayer(c *ui.Context) {
 	still := c.Preferences().ReduceMotion
 	flow := a.focus.active || !a.focus.noSteadyFlow
 	// 窗口在前台才让常亮光点动起来：切到别的窗口后停在这一刻、不请帧，
-	// 掌屏就不再白烧 30fps 的重绘；读 WindowActive 也让窗口切回来时自己重建
+	// 幕光匣就不再白烧 30fps 的重绘；读 WindowActive 也让窗口切回来时自己重建
 	// 一帧接着动。注意这里必须在构建期读（注册依赖），不能只在绘制回调里读。
 	windowActive := c.WindowActive()
 	ui.Box(c.Key("focus-ring-layer")).Absolute().Fill().PassThrough().

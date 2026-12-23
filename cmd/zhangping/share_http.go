@@ -20,7 +20,7 @@ import (
 
 type shareListPayload struct {
 	Items []shareItem `json:"items"`
-	// Folder 是收件目录，手机上显示「传到电脑的 D:\…\掌屏收件」用得上。
+	// Folder 是收件目录，手机上显示「传到电脑的 D:\…\幕光匣收件」用得上。
 	Folder string `json:"folder"`
 	// CanUp 表示电脑这边允许上传（互传清单在、目录建得出来）。
 	CanUp bool `json:"canUp"`

@@ -582,11 +582,11 @@ func (a *app) openWebURL(raw string) {
 			logWebPlay("借用浏览器 cookie：%s 条=%d 头长=%d [%s]", host, len(all), len(header), strings.Join(names, " | "))
 			return header
 		}
-		// 第三方站点页面要能把线路和磁力交回掌屏（window.mygo.call），
+		// 第三方站点页面要能把线路和磁力交回幕光匣（window.mygo.call），
 		// 而框架有两道门：Untrusted 页面完全禁止调 Go 方法，可信页面还要
 		// 用 TrustedOrigins 声明哪些来源算可信（默认只放行 file:// 和内置
 		// 前端协议）。站点的域名会变，这里直接放行所有 http/https 来源，
-		// 掌屏对外只绑定了 webBridge 三个入口（播放线路、交给系统 BT、内置
+		// 幕光匣对外只绑定了 webBridge 三个入口（播放线路、交给系统 BT、内置
 		// BT 播放），页面拿到的能力就这些。
 		options := mygo.PageOptions{
 			Untrusted:            false,
@@ -662,7 +662,7 @@ func (a *app) openWebURL(raw string) {
 			a.injectWebNoBlur(view)
 			// 站点详情页里的播放线路与磁力由注入的面板解析出来。
 			a.injectWebSpider(view)
-			// 页面里的 <video> 一开播就把画面接管到掌屏的播放器。
+			// 页面里的 <video> 一开播就把画面接管到幕光匣的播放器。
 			a.injectTakeOver(view)
 			// 上一趟站内搜索等的是这一页：现在把词交给它自己的搜索框。
 			a.runPendingSiteSearch()

@@ -339,7 +339,7 @@ func (a *app) openLocalFileWithSubtitles(path string, subtitles []string) bool {
 
 func (a *app) openLocalFileAt(path string, subtitles []string, at time.Duration, keepPanel bool) bool {
 	if !isPlayableFile(path) {
-		a.status = "掌屏不支持打开该文件格式，请选择常见视频文件（如 mp4、mkv、mov、ts、flv 等）"
+		a.status = "幕光匣不支持打开该文件格式，请选择常见视频文件（如 mp4、mkv、mov、ts、flv 等）"
 		return false
 	}
 	open, touched := a.panelOpen, a.panelTouched

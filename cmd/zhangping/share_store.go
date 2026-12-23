@@ -23,7 +23,7 @@ const (
 	shareIn  = "in"  // 手机 → 电脑
 	shareOut = "out" // 电脑 → 手机
 
-	// shareFolderName 是收件目录名：默认建在掌屏软件所在文件夹下面，
+	// shareFolderName 是收件目录名：默认建在幕光匣软件所在文件夹下面，
 	// 收到的文件跟软件待在一起，不用去下载盘里翻。
 	shareFolderName = "互传文件"
 )

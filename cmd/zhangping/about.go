@@ -6,9 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// appVersion 是掌屏自己的版本号。跟上游 Xiaomu/小幕 的版本线无关：本项目是
+// appVersion 是幕光匣自己的版本号。跟上游 Xiaomu/小幕 的版本线无关：本项目是
 // 基于 MIT 许可的上游代码二次开发的自用版本，版本号从 0.1.x 重新起算。
-const appVersion = "0.1.2"
+const appVersion = "0.1.3"
 
 // githubRepo 是本项目发布「关于 / 检查更新」所指向的 GitHub 仓库（owner/repo）。
 // 换仓库只改这一处；Release 里放 update.json + 可执行文件即可被检查更新识别。
@@ -59,7 +59,7 @@ var aboutAdvantages = []string{
 
 // settingsAboutCard 是设置页的「关于」卡片。
 func (a *app) settingsAboutCard(c *ui.Context, p appPalette) {
-	settingsCard(c, p, "关于", "掌屏 Zhangping "+appVersion+" · 主要供自己和身边的朋友自用。", func() {
+	settingsCard(c, p, "关于", "幕光匣 "+appVersion+" · 主要供自己和身边的朋友自用。", func() {
 		ui.Column(c).FillWidth().Gap(6).Children(func() {
 			ui.Text(c, "引用方案与来源").FontSize(13).Bold()
 			for _, cr := range aboutCredits {

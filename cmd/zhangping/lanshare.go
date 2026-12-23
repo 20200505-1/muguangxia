@@ -20,7 +20,7 @@ import (
 //
 // 手机自带文件管理器（安卓的「文件管理」、ES、MT、MiXplorer、iOS 的「文件」）
 // 大多能直接加一个 FTP 或 WebDAV 服务器，地址就是下面这两个。共享的就是
-// 「掌屏收件」这一个目录——手机传上来的、LocalSend 收的、遥控页收的，全落这儿，
+// 「幕光匣收件」这一个目录——手机传上来的、LocalSend 收的、遥控页收的，全落这儿，
 // 互传页上那份列表也跟着更新，不用维护第二套目录。
 
 const (
@@ -223,7 +223,7 @@ func (s *lanShare) handler() http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:system-ui;padding:24px;line-height:1.7;background:#1b1b2b;color:#eee"><h2>掌屏 · 局域网共享</h2><p>这是一个 WebDAV 目录。手机上用支持 WebDAV 的文件管理器添加服务器：</p><ul><li>地址：<code>`+lanShareDAVPrefix+`/</code>（就是本页地址后面加 `+lanShareDAVPrefix+`/）</li><li>账号密码随便填，留空也行</li></ul><p>传上来的文件会落在电脑的「`+shareFolderName+`」里。</p></body>`)
+		_, _ = io.WriteString(w, `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font-family:system-ui;padding:24px;line-height:1.7;background:#1b1b2b;color:#eee"><h2>幕光匣 · 局域网共享</h2><p>这是一个 WebDAV 目录。手机上用支持 WebDAV 的文件管理器添加服务器：</p><ul><li>地址：<code>`+lanShareDAVPrefix+`/</code>（就是本页地址后面加 `+lanShareDAVPrefix+`/）</li><li>账号密码随便填，留空也行</li></ul><p>传上来的文件会落在电脑的「`+shareFolderName+`」里。</p></body>`)
 	})
 	return mux
 }

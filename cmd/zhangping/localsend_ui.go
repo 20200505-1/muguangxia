@@ -254,7 +254,7 @@ func (a *app) localSendRequestCard(c *ui.Context, p appPalette) bool {
 }
 
 // localSendRequestDialog 是挡在任何页面和播放页最上面的接收确认弹窗：别的
-// 设备往掌屏发文件时，不管当前停在首页、直播还是网站页都马上弹出来问一句，
+// 设备往幕光匣发文件时，不管当前停在首页、直播还是网站页都马上弹出来问一句，
 // 不再只在互传页里等（停在别的页面时用户根本看不到，发送方还会收到「正在
 // 处理另一个传输请求」）。互传页里本来就有那张页内卡，同一个请求不重复弹。
 func (a *app) localSendRequestDialog(c *ui.Context) {

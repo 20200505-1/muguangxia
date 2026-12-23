@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="zhangping-icon/png/zhangping-icon-light-1024.png" width="120" alt="掌屏图标">
+  <img src="zhangping-icon/png/zhangping-icon-light-1024.png" width="120" alt="幕光匣图标">
 </p>
 
-<h1 align="center">掌屏 Zhangping</h1>
+<h1 align="center">幕光匣</h1>
 
 <p align="center">一个入口，聚合你自己的所有片源。</p>
 
-掌屏是一款原生桌面播放器（Go + MyGo），当前主要在 Windows 上使用。不导入任何片源也能直接播本地视频，或连自己的 Emby / Jellyfin、SMB、WebDAV、OpenList；导入自备的 TVBox 配置和 IPTV 列表后，可以跨站搜索、选集播放、播放中自动换线。
+幕光匣是一款原生桌面播放器（Go + MyGo），当前主要在 Windows 上使用。不导入任何片源也能直接播本地视频，或连自己的 Emby / Jellyfin、SMB、WebDAV、OpenList；导入自备的 TVBox 配置和 IPTV 列表后，可以跨站搜索、选集播放、播放中自动换线。
 
-**掌屏不内置任何片源、直播源、影视源，也不预置网站网址**：片源和网站全部由使用者自己配置。本项目主要供作者本人和身边朋友自用，按 MIT 许可开源，欢迎参考，但请自备合规的片源。
+**幕光匣不内置任何片源、直播源、影视源，也不预置网站网址**：片源和网站全部由使用者自己配置。本项目主要供作者本人和身边朋友自用，按 MIT 许可开源，欢迎参考，但请自备合规的片源。
 
 当前版本：**0.1.1**
 
@@ -31,7 +31,7 @@
 
 ## 运行数据
 
-程序固定读写 `%APPDATA%\掌屏`（便携版会把它联接/复制到程序目录旁的 `resources`）。主要文件：
+程序固定读写 `%APPDATA%\zhangping`（内部目录名保持不变以兼容旧数据；便携版会把它联接/复制到程序目录旁的 `resources`）。主要文件：
 
 | 文件 | 用途 |
 | --- | --- |

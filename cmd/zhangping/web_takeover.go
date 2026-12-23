@@ -104,7 +104,7 @@ func (a *app) probeWebLogin(host string) {
 }
 
 // TakeOver 接管网页里正在播的视频：页面脚本把地址（或 hls.js 实际拉的
-// m3u8）交上来，这里直接走 Play，把画面接到掌屏自己的播放器里。
+// m3u8）交上来，这里直接走 Play，把画面接到幕光匣自己的播放器里。
 func (b webBridge) TakeOver(req webPlayRequest) (string, error) {
 	if b.a == nil {
 		return "", nil
@@ -123,7 +123,7 @@ func (b webBridge) TakeOver(req webPlayRequest) (string, error) {
 	return b.Play(req)
 }
 
-// injectTakeOver 在站点页里盯住 <video>：一开播就把画面接到掌屏的播放器，
+// injectTakeOver 在站点页里盯住 <video>：一开播就把画面接到幕光匣的播放器，
 // 不在网页里放。页面里是 blob:（hls.js 之类）时，改从它真正请求的 m3u8 里取。
 func (a *app) injectTakeOver(view *mygo.WebView) {
 	if view == nil || view.IsDestroyed() {
@@ -143,7 +143,7 @@ func (a *app) injectTakeOver(view *mygo.WebView) {
 }
 
 // webTakeOverScript 在站点页里跑：找 <video>（含同源 iframe 与自定义元素的
-// shadow DOM），一开播就把地址交回掌屏。取不到地址时用页面实际请求过的 m3u8
+// shadow DOM），一开播就把地址交回幕光匣。取不到地址时用页面实际请求过的 m3u8
 // 兜底；两边都没有就记一条日志，方便查是哪一步没接上。
 const webTakeOverScript = `(function(){
   if(window.__xmTakeOver) return 'skip';
@@ -196,7 +196,7 @@ const webTakeOverScript = `(function(){
     return best;
   }
   function hide(v){
-    // 交回掌屏之前先把网页播放器藏掉：用户不该先看到一帧网页画面再被切走。
+    // 交回幕光匣之前先把网页播放器藏掉：用户不该先看到一帧网页画面再被切走。
     try{ v.__xmHide=[v.style.visibility,v.style.opacity]; v.style.visibility='hidden'; v.style.opacity='0'; }catch(e){}
   }
   function show(v){
@@ -282,9 +282,9 @@ const webTakeOverScript = `(function(){
         // 结构体参数要传对象，不能传 JSON 字符串（桥接会按 json 解第一个参数）。
         var p=window.mygo.call('webBridge.TakeOver',req);
         if(p&&p.then) p.then(function(r){ if(!r||String(r).indexOf('ok')<0){ show(v); } },
-                              function(e){ show(v); note('交回掌屏失败：'+e); });
+                              function(e){ show(v); note('交回幕光匣失败：'+e); });
       }else{ show(v); }
-    }catch(e){ show(v); note('交回掌屏失败：'+e); }
+    }catch(e){ show(v); note('交回幕光匣失败：'+e); }
   }
   function scan(){
     var ds=docs(), seen=0;

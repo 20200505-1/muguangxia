@@ -20,7 +20,7 @@ const remoteDiscoveryRequest = "ZP_DISCOVER 1"
 type remoteDiscoveryReply struct {
 	App   string `json:"app"`   // 固定 "zhangping"
 	Proto int    `json:"proto"` // 协议版本
-	Name  string `json:"name"`  // 电脑名，列表里显示成「DESKTOP-xxx 的掌屏」
+	Name  string `json:"name"`  // 电脑名，列表里显示成「DESKTOP-xxx 的幕光匣」
 	Port  int    `json:"port"`  // 遥控 HTTP 端口
 	Token string `json:"token"` // 配对码，和二维码里 ?t= 的一致
 }

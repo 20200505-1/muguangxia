@@ -16,7 +16,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// 网站页解析：第三方影视站把播放线路和磁力链接都写在详情页里，掌屏在
+// 网站页解析：第三方影视站把播放线路和磁力链接都写在详情页里，幕光匣在
 // 页面里注入一个“解析本站”面板，把线路直接交给播放器，磁力交给系统的
 // BT 客户端下载。播放中的条目会按网站类型记进历史，带观看进度。
 
@@ -26,7 +26,7 @@ const historyKindWeb = "web"
 
 const webUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-// webPlayRequest 是页面面板交给掌屏的一次播放请求。
+// webPlayRequest 是页面面板交给幕光匣的一次播放请求。
 type webPlayRequest struct {
 	Page    string       `json:"page"`
 	Title   string       `json:"title"`
@@ -119,7 +119,7 @@ func (b webBridge) Play(req webPlayRequest) (string, error) {
 		// 彩块，说明分片本身是加密数据，不是链路问题。直接拦下来，别让用户对
 		// 着一屏彩色马赛克等。
 		logWebPlay("这条是 DRM 加密流，解不了：%s", shortURL(stream))
-		return "", errors.New("这条线路是央视 DRM 加密流（CDRM），掌屏解不了；想看这个台可以走左侧「直播」里的线路")
+		return "", errors.New("这条线路是央视 DRM 加密流（CDRM），幕光匣解不了；想看这个台可以走左侧「直播」里的线路")
 	}
 	start := time.Now()
 	if !b.a.playWebStream(stream, req) {

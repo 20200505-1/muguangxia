@@ -22,7 +22,7 @@ func startPlaybackDiag(p *mpvplayer.Player) {
 	if base == "" {
 		return
 	}
-	path := filepath.Join(base, "掌屏", "playback-diag.log")
+	path := filepath.Join(base, "zhangping", "playback-diag.log")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return
 	}

@@ -149,7 +149,7 @@ type Credentials struct {
 
 // DefaultTempDirName is the dedicated temporary folder created inside the user's
 // drive for share playback and cleaned up automatically.
-const DefaultTempDirName = "掌屏临时播放"
+const DefaultTempDirName = "幕光匣临时播放"
 
 // EffectiveTempDir returns the configured temp folder name or the default.
 func (c Credentials) EffectiveTempDir() string {

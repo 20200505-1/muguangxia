@@ -690,7 +690,7 @@ func (a *app) sidebar(c *ui.Context) {
 				Padding(0, 12, titleBottom, 12).Gap(8)
 			brand.Children(func() {
 				ui.Image(c, sidebarLogo).Size(25, 25).Fit(ui.Contain).Shrink(0).PassThrough()
-				ui.Text(c, "掌屏").FontSize(20).Bold().SingleLine()
+				ui.Text(c, "幕光匣").FontSize(20).Bold().SingleLine()
 				ui.Spacer(c)
 				if a.sidebarCollapseButton(c).Clicked() {
 					a.toggleSidebar(winW)

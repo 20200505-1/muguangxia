@@ -22,7 +22,7 @@ import (
 // “浏览器安全验证”页，页面里的脚本拿一道 VDF 难题（x 连续平方 t 次），算对了
 // 才发 cookie 放行；放行之后还可能要求登录。
 //
-// 内嵌 WebView 里这些都由真浏览器自己跑完，但掌屏取流、测速走的是 Go 的 HTTP
+// 内嵌 WebView 里这些都由真浏览器自己跑完，但幕光匣取流、测速走的是 Go 的 HTTP
 // 客户端，拿到的永远是那张验证页，于是“线路全打不开”。这里补两件事：
 //   1. 复用 WebView 会话里的 cookie（登录态、验证后的通行证都在那儿）；
 //   2. 真拿到验证页时自己把难题算出来（就是一个大整数反复平方，本地几十毫秒）。
@@ -168,7 +168,7 @@ func webSiteLogin(ctx context.Context, origin, host string) error {
 	}
 	user, pass, ok := webCredLookup(host)
 	if !ok || user == "" || pass == "" {
-		return errors.New("这个站点要先登录：在“账号密码”里存一次账号密码，掌屏就会自动登录")
+		return errors.New("这个站点要先登录：在“账号密码”里存一次账号密码，幕光匣就会自动登录")
 	}
 	if last, ok := webLoginAt.Load(host); ok {
 		if t, _ := last.(time.Time); time.Since(t) < 3*time.Minute {

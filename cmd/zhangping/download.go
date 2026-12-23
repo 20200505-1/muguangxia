@@ -17,7 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// A web link is downloaded by 掌屏 itself into <downloadRoot>\<title>\<file>,
+// A web link is downloaded by 幕光匣 itself into <downloadRoot>\<title>\<file>,
 // so a show's episodes end up in one folder named after it. A magnet link is
 // handed to 文析助手 instead: it asks for its own save location.
 var downloadRoot = `D:\Resource`

@@ -22,7 +22,7 @@ var sniffScript string
 // methods. All frames report candidate media; Go only polls plain JSON values.
 func (a *app) sniffPage(ctx context.Context, play catalog.Playback) (catalog.Playback, error) {
 	if a.window == nil {
-		return catalog.Playback{}, fmt.Errorf("网页取流需要打开掌屏窗口")
+		return catalog.Playback{}, fmt.Errorf("网页取流需要打开幕光匣窗口")
 	}
 	session := mygo.NewEphemeralSession()
 	ua := resolve.UserAgent

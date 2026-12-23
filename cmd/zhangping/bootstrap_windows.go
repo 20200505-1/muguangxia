@@ -195,17 +195,18 @@ func fileURI(p string) string {
 	return u.String()
 }
 
-// ensureDesktopShortcut creates (or refreshes) 掌屏.lnk on the desktop so the
+// ensureDesktopShortcut creates (or refreshes) 幕光匣.lnk on the desktop so the
 // portable folder behaves like an installed app.
 func ensureDesktopShortcut(exe, appDir string) {
 	script := `$d=(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders').Desktop;` +
 		`$d=[Environment]::ExpandEnvironmentVariables($d);` +
 		`$ws=New-Object -ComObject WScript.Shell;` +
-		`$l=$ws.CreateShortcut((Join-Path $d '掌屏.lnk'));` +
+		`$l=$ws.CreateShortcut((Join-Path $d '幕光匣.lnk'));` +
 		`$l.TargetPath='` + strings.ReplaceAll(exe, "'", "''") + `';` +
 		`$l.WorkingDirectory='` + strings.ReplaceAll(appDir, "'", "''") + `';` +
 		`$l.IconLocation='` + strings.ReplaceAll(exe, "'", "''") + `,0';` +
-		`$l.Save()`
+		`$l.Save();` +
+		`$old=Join-Path $d '掌屏.lnk'; if(Test-Path -LiteralPath $old){Remove-Item -LiteralPath $old -Force}`
 	cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	_ = cmd.Run()

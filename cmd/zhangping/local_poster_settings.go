@@ -69,7 +69,7 @@ func (a *app) localPosterSettingsDialog(c *ui.Context) {
 					}
 				}
 				dialogLead(c, "关闭自动匹配后，仍可手动搜索封面。")
-				dialogLead(c, "片名、年份和类型会发给掌屏封面服务。视频文件和路径留在本机。")
+				dialogLead(c, "片名、年份和类型会发给幕光匣封面服务。视频文件和路径留在本机。")
 				if s.err != "" {
 					ui.Text(c, s.err).FontSize(13).TextColor(p.warning)
 				}

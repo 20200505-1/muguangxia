@@ -44,7 +44,7 @@ var clipboardVideoExts = map[string]bool{
 	".rmvb": true, ".wmv": true, ".m4v": true,
 }
 
-// clipboardHintFor 判断一段剪贴板文本能不能被掌屏直接用上。
+// clipboardHintFor 判断一段剪贴板文本能不能被幕光匣直接用上。
 func clipboardHintFor(raw string) (clipboardHint, bool) {
 	text := strings.TrimSpace(raw)
 	if text == "" || len(text) > 2048 || strings.Count(text, "\n") > 4 {

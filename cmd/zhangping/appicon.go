@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// 掌屏的窗口图标（256×256 RGBA PNG）。
+// 幕光匣的窗口图标（256×256 RGBA PNG）。
 //
 // exe 里由 `mygo build` 内嵌的图标资源是 PNG 压缩格式，Windows 的
 // LoadIcon 只认未压缩的 DIB 图标，读不出来就会退回系统默认图标，

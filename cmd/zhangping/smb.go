@@ -1080,7 +1080,7 @@ func (a *app) openSMBFile(srv savedSMB, path, title, episode, fileName, pic stri
 		fileName = smb.Base(path)
 	}
 	if !smb.IsVideo(fileName) {
-		a.status = "掌屏不支持打开该文件格式，请选择常见视频文件（如 mp4、mkv、mov、ts、flv 等）"
+		a.status = "幕光匣不支持打开该文件格式，请选择常见视频文件（如 mp4、mkv、mov、ts、flv 等）"
 		return
 	}
 	if title == "" {
@@ -1298,7 +1298,7 @@ func (a *app) smbWorksView(c *ui.Context) {
 			return
 		}
 		if !a.smb.haveIndex[a.smb.activeID] {
-			emptyState(c, "还没有索引", "点刷新后，掌屏会在后台找出视频并分成电影和剧集。")
+			emptyState(c, "还没有索引", "点刷新后，幕光匣会在后台找出视频并分成电影和剧集。")
 			return
 		}
 		emptyState(c, "没有发现视频", "共享里没有可播放的视频。可以改看文件夹。")
