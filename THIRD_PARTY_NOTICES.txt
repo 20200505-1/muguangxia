@@ -2,7 +2,7 @@
 
 本软件基于 arixbit/xiaomu-desktop（MIT）修改而来，仅包含软件本体，不内置任何直播源、影视源或网址。
 以下为所包含的全部第三方组件及其许可声明；如与组件自身的许可文本有出入，以组件原许可为准。
-项目地址：https://github.com/20200505-1/zhangping
+项目地址：https://github.com/20200505-1/muguangxia
 上游项目：https://github.com/arixbit/xiaomu-desktop
 
 ========================================================================
