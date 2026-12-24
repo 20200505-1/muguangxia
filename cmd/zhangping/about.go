@@ -12,7 +12,7 @@ const appVersion = "0.1.3.1"
 
 // githubRepo 是本项目发布「关于 / 检查更新」所指向的 GitHub 仓库（owner/repo）。
 // 换仓库只改这一处；Release 里放 update.json + 可执行文件即可被检查更新识别。
-const githubRepo = "20200505-1/zhangping"
+const githubRepo = "20200505-1/muguangxia"
 
 // githubReleasePage 是「关于」里显示的项目主页。
 func githubReleasePage() string {
