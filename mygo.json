@@ -128,7 +128,7 @@
   },
   "windows": {
     "displayName": "幕光匣",
-    "installDirName": "Zhangping",
+    "installDirName": "幕光匣",
     "installerInclude": "scripts/installer.nsh"
   }
 }

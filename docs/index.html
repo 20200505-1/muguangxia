@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>幕光匣 Muguangxia — 原生多源桌面播放器</title>
+<meta name="description" content="幕光匣是一款原生桌面多源播放器：直播、TVBox 影视、本地与私有媒体库、手机遥控和同网互传放进同一个窗口。当前版本 0.1.3.1，免费开源 MIT，不内置任何片源与网址。">
+<meta name="theme-color" content="#0d1428">
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+<div class="bg-aurora" aria-hidden="true"></div>
+
+<header class="top" id="top">
+  <div class="wrap top-inner">
+    <a class="brand" href="#top" aria-label="幕光匣首页">
+      <img src="assets/icon.svg" alt="" width="32" height="32">
+      <span>幕光匣</span>
+    </a>
+    <nav aria-label="主导航">
+      <a class="nav-link" href="#features" data-nav="features">功能</a>
+      <a class="nav-link" href="#transfer" data-nav="transfer">互传</a>
+      <a class="nav-link" href="#screens" data-nav="screens">界面</a>
+      <a class="nav-link" href="#install" data-nav="install">下载与安装</a>
+      <a class="nav-link nav-extra" href="#disclaimer" data-nav="disclaimer">说明</a>
+      <a class="nav-gh" href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- Hero -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-bg" aria-hidden="true">
+      <span class="orb orb-1"></span>
+      <span class="orb orb-2"></span>
+      <span class="orb orb-3"></span>
+      <span class="grid-mask"></span>
+    </div>
+    <div class="wrap hero-inner">
+      <p class="hero-badge hero-anim" style="--delay:.02s"><span class="pulse-dot"></span>v0.1.3.1 已发布 · Windows 10 / 11 x64</p>
+      <div class="hero-icon-wrap hero-anim" style="--delay:.08s">
+        <span class="hero-ring" aria-hidden="true"></span>
+        <img class="hero-icon" src="assets/icon.svg" alt="幕光匣图标" width="96" height="96">
+      </div>
+      <h1 id="hero-title" class="hero-anim" style="--delay:.14s">幕光匣 <span class="latin">Muguangxia</span></h1>
+      <p class="tagline hero-anim" style="--delay:.20s">一个入口，聚合你自己的所有片源。</p>
+      <p class="lede hero-anim" style="--delay:.26s">原生桌面播放器：直播频道、TVBox 影视、本地视频与自己的 Emby / Jellyfin，都在一个窗口里。导入自备的直播列表和影视配置，跨站搜索、选集、自动换线；也可以用手机扫码遥控电脑开播。</p>
+      <div class="cta hero-anim" style="--delay:.32s">
+        <a class="btn btn-primary" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+          下载 Windows 安装包
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-5 6 5 6"/><path d="M16 6l5 6-5 6"/><path d="M13.5 4l-3 16"/></svg>
+          查看源码
+        </a>
+        <a class="btn btn-ghost" href="#features">了解功能</a>
+      </div>
+      <p class="meta hero-anim" style="--delay:.38s">Windows 10 / 11 x64 · 自动更新 · 三套主题 · 免费开源 MIT</p>
+
+      <div class="hero-stage hero-anim" id="heroStage" style="--delay:.44s">
+        <figure class="hero-shot" id="heroShot">
+          <img src="screenshots/muguangxia-live.webp" alt="幕光匣直播页，展示频道分组、节目单、清晰度与延迟信息" width="1250" height="980" fetchpriority="high">
+          <span class="shot-sheen" aria-hidden="true"></span>
+          <div class="float-chip chip-a" aria-hidden="true">
+            <span class="chip-icon">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+            </span>
+            EPG 节目单 · 清晰度排序
+          </div>
+          <div class="float-chip chip-b" aria-hidden="true">
+            <span class="live-dot"></span>
+            1080P · 失效自动换线
+          </div>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- Stats -->
+  <section class="stats-wrap" aria-label="幕光匣概览">
+    <div class="wrap">
+      <div class="stats reveal" data-stagger>
+        <div class="stat">
+          <span class="stat-num" data-count="9">9</span>
+          <span class="stat-label">核心功能模块</span>
+        </div>
+        <div class="stat">
+          <span class="stat-num" data-count="3">3</span>
+          <span class="stat-label">套界面主题</span>
+        </div>
+        <div class="stat">
+          <span class="stat-num" data-count="4">4</span>
+          <span class="stat-label">档沉浸光感</span>
+        </div>
+        <div class="stat stat-zero">
+          <span class="stat-num" data-count="0">0</span>
+          <span class="stat-label">预置片源与网址</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section id="features" class="section" aria-labelledby="features-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div>
+          <p class="eyebrow">FEATURES</p>
+          <h2 id="features-title">该有的都有，一个窗口看全</h2>
+        </div>
+        <p class="section-intro">从直播、点播到本地库、手机遥控和同网互传，常用功能都做在原生窗口里。</p>
+      </div>
+
+      <div class="grid" data-stagger>
+        <article class="card reveal">
+          <span class="card-no">01</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5l5 2.5-5 2.5z" fill="currentColor" stroke="none"/><path d="M8 21h8"/></svg>
+          </span>
+          <h3>直播</h3>
+          <p>m3u / TXT 频道表导入，分组与省份归类，央视频道、卫视、地方台一目了然。支持 EPG 节目单、清晰度与延迟排序、失效自动换线、收藏置顶。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">02</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 8h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 8l2.2-4 4.2 4M10.4 8l2-4 4.2 4M16.6 8l1.8-4"/></svg>
+          </span>
+          <h3>影视点播</h3>
+          <p>支持 TVBox / CatVod 配置，跨站搜索与选集播放；线路失效自动换线，详情页线路芯片直接切换，追剧与播放进度自动记住。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">03</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M7 13h6"/><path d="M16 12v3"/><path d="M14.5 13.5h3"/></svg>
+          </span>
+          <h3>本地与私有库</h3>
+          <p>不导入任何片源也能播本地视频。SMB、WebDAV、OpenList、Emby / Jellyfin 接进同一个入口，支持剧集与海报墙。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">04</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>
+          </span>
+          <h3>mpv 播放内核</h3>
+          <p>mpv 硬件解码，进度记忆、自动下一集、跳过片头片尾、倍速、弹幕、外挂字幕、画中画与系统媒体控制，播放体验干净顺手。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">05</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 18.5h4"/><path d="M9.4 9.6a4 4 0 0 1 5.2 0M7.8 7a6.6 6.6 0 0 1 8.4 0"/></svg>
+          </span>
+          <h3>手机遥控</h3>
+          <p>同一 Wi-Fi 下扫码接入，手机上搜片、选集、换线并让电脑直接开播；「看直播」与「搜影视」两种模式互斥折叠，不挡画面。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">06</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 8h14M14 4l4 4-4 4"/><path d="M20 16H6M10 12l-4 4 4 4"/></svg>
+          </span>
+          <h3>同网互传</h3>
+          <p>按 LocalSend 协议发现附近设备，收到文件请求时在任意页面弹窗确认，默认收进软件目录下的「互传文件」，传完即用。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">07</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.4 2.5 3.6 5.5 3.6 9s-1.2 6.5-3.6 9c-2.4-2.5-3.6-5.5-3.6-9S9.6 5.5 12 3z"/></svg>
+          </span>
+          <h3>内置网站</h3>
+          <p>把常用网站加进侧栏，支持站内搜索、镜像与全网聚合搜索。不预置任何网址，网站列表完全由你自己维护。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">08</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M4 7h9M18 7h2"/><circle cx="15.5" cy="7" r="2.2"/><path d="M4 17h2M11 17h9"/><circle cx="8.5" cy="17" r="2.2"/></svg>
+          </span>
+          <h3>三套主题与光感</h3>
+          <p>深空蓝（默认）、玻璃拟态、影院深色三套主题，四档沉浸光感可调；无边框窗口、统一动效，窄窗自动收起侧栏。</p>
+        </article>
+
+        <article class="card reveal">
+          <span class="card-no">09</span>
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>
+          </span>
+          <h3>自动更新与覆盖安装</h3>
+          <p>启动时自动检查并在后台下载新版本，退出时静默覆盖安装。覆盖升级保留直播源、影视源、网址、播放历史与互传文件。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Transfer -->
+  <section id="transfer" class="section transfer-section" aria-labelledby="transfer-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div>
+          <p class="eyebrow">SHARE</p>
+          <h2 id="transfer-title">同网互传，电脑手机之间一拖就到</h2>
+        </div>
+        <p class="section-intro">同一 Wi-Fi 下自动发现附近设备，电脑与幕光匣手机版双向收发。收到文件请求先在任意页面弹窗确认，默认收进「互传文件」，传完就能直接播放；文件和进度都不经过云端。</p>
+      </div>
+
+      <div class="transfer-board reveal" id="transferBoard">
+        <div class="transfer-bar">
+          <div class="transfer-status"><span class="live-dot" aria-hidden="true"></span><span id="transferStatusText">同一 Wi-Fi · 已发现 2 台设备</span></div>
+          <div class="transfer-modes" role="tablist" aria-label="互传示例场景">
+            <button class="transfer-mode is-active" type="button" role="tab" aria-selected="true" data-mode="pc2phone">电脑 → 手机</button>
+            <button class="transfer-mode" type="button" role="tab" aria-selected="false" data-mode="phone2pc">手机 → 电脑</button>
+            <button class="transfer-mode" type="button" role="tab" aria-selected="false" data-mode="nearby">附近设备</button>
+          </div>
+          <button class="transfer-replay" id="transferReplay" type="button" aria-label="重播互传示例">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>
+            重播
+          </button>
+        </div>
+
+        <div class="transfer-stage">
+          <!-- 电脑 → 手机 -->
+          <div class="td-scene is-active" data-scene="pc2phone" role="tabpanel" data-status="同一 Wi-Fi · 已发现 2 台设备" data-caption="在电脑「互传」页选好文件，点一下手机开始发送；手机端「互传」页实时显示进度，收完直接保存到「互传文件」。">
+            <div class="td-device td-desktop">
+              <div class="td-window">
+                <div class="td-title"><i></i><i></i><i></i><span>幕光匣 · 互传</span><em>客厅电脑</em></div>
+                <div class="td-body">
+                  <div class="td-panel-head"><span>发送到附近设备</span><b>在线</b></div>
+                  <div class="td-peer-row">
+                    <span class="td-peer-ic coral">手机</span>
+                    <div class="td-peer-text"><strong>我的手机</strong><small>幕光匣手机版 · 同一 Wi-Fi</small></div>
+                    <span class="td-peer-state sending">发送中</span>
+                  </div>
+                  <div class="td-file-list">
+                    <div class="td-file">
+                      <span class="td-file-ic video">MP4</span>
+                      <div class="td-file-main"><strong>新番第 01 集.mp4</strong><small>1.2 GB · 正在传输</small></div>
+                      <i class="td-bar"><b style="--w:100%"></b></i>
+                    </div>
+                    <div class="td-file">
+                      <span class="td-file-ic sub">SRT</span>
+                      <div class="td-file-main"><strong>新番第 01 集.srt</strong><small>48 KB</small></div>
+                      <i class="td-bar"><b style="--w:100%"></b></i>
+                    </div>
+                    <div class="td-file">
+                      <span class="td-file-ic img">JPG</span>
+                      <div class="td-file-main"><strong>封面海报.jpg</strong><small>2.1 MB</small></div>
+                      <i class="td-bar"><b style="--w:100%"></b></i>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="td-link" aria-hidden="true">
+              <span class="td-link-line"></span>
+              <span class="td-packet p1" style="--px:-24px">MP4</span>
+              <span class="td-packet p2" style="--px:4px">SRT</span>
+              <span class="td-packet p3" style="--px:26px">JPG</span>
+              <span class="td-link-label">局域网直传 · 不经云端</span>
+            </div>
+
+            <div class="td-device td-phone">
+              <div class="td-phone-frame">
+                <div class="td-notch" aria-hidden="true"></div>
+                <div class="td-phone-head"><span>互传</span><em>我的手机</em></div>
+                <div class="td-phone-screen">
+                  <div class="td-phone-pill">收到 3 个文件 · 来自客厅电脑</div>
+                  <div class="td-file">
+                    <span class="td-file-ic video">MP4</span>
+                    <div class="td-file-main"><strong>新番第 01 集.mp4</strong><small>1.2 GB · 已完成</small></div>
+                  </div>
+                  <div class="td-file">
+                    <span class="td-file-ic sub">SRT</span>
+                    <div class="td-file-main"><strong>新番第 01 集.srt</strong><small>48 KB · 已完成</small></div>
+                  </div>
+                  <div class="td-file">
+                    <span class="td-file-ic img">JPG</span>
+                    <div class="td-file-main"><strong>封面海报.jpg</strong><small>2.1 MB · 已完成</small></div>
+                  </div>
+                  <div class="td-toast">✓ 已保存到「互传文件」</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 手机 → 电脑 -->
+          <div class="td-scene" data-scene="phone2pc" role="tabpanel" data-status="同一 Wi-Fi · 等待电脑确认" data-caption="手机端「互传」页点「发文件给电脑」；电脑即使正在看直播，也会在任意页面弹窗确认，接收后自动收进「互传文件」。">
+            <div class="td-device td-phone">
+              <div class="td-phone-frame">
+                <div class="td-notch" aria-hidden="true"></div>
+                <div class="td-phone-head"><span>互传</span><em>我的手机</em></div>
+                <div class="td-phone-screen">
+                  <div class="td-phone-pill">正在发送到「客厅电脑」</div>
+                  <div class="td-file">
+                    <span class="td-file-ic video">MP4</span>
+                    <div class="td-file-main"><strong>旅行视频.mp4</strong><small>386 MB</small></div>
+                  </div>
+                  <div class="td-file">
+                    <span class="td-file-ic zip">ZIP</span>
+                    <div class="td-file-main"><strong>照片备份.zip</strong><small>124 MB</small></div>
+                  </div>
+                  <div class="td-file">
+                    <span class="td-file-ic sub">SRT</span>
+                    <div class="td-file-main"><strong>字幕包.srt</strong><small>32 KB</small></div>
+                  </div>
+                  <div class="td-toast td-progress">3 个文件 · 已发出 68%</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="td-link" aria-hidden="true">
+              <span class="td-link-line"></span>
+              <span class="td-packet p1" style="--px:-24px">MP4</span>
+              <span class="td-packet p2" style="--px:4px">ZIP</span>
+              <span class="td-packet p3" style="--px:26px">SRT</span>
+              <span class="td-link-label">手机 App 直连电脑</span>
+            </div>
+
+            <div class="td-device td-desktop">
+              <div class="td-window">
+                <div class="td-title"><i></i><i></i><i></i><span>幕光匣 · 任意页面</span><em>客厅电脑</em></div>
+                <div class="td-body">
+                  <div class="td-dialog-wrap">
+                    <div class="td-dialog-ask">
+                      <div>
+                        <div class="td-dialog-title">收到文件请求</div>
+                        <div class="td-dialog-sub">来自「我的手机」 · 3 个文件 · 约 510 MB</div>
+                      </div>
+                      <div class="td-file">
+                        <span class="td-file-ic video">MP4</span>
+                        <div class="td-file-main"><strong>旅行视频.mp4</strong><small>386 MB</small></div>
+                      </div>
+                      <div class="td-file">
+                        <span class="td-file-ic zip">ZIP</span>
+                        <div class="td-file-main"><strong>照片备份.zip</strong><small>124 MB</small></div>
+                      </div>
+                      <div class="td-dialog-btns">
+                        <span class="td-btn reject">拒绝</span>
+                        <span class="td-btn accept">接收</span>
+                      </div>
+                    </div>
+                    <div class="td-dialog-ok">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.5"/></svg>
+                      <strong>已接收 3 个文件</strong>
+                      <small>已保存到「互传文件」，现在就能播放</small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 附近设备 -->
+          <div class="td-scene" data-scene="nearby" role="tabpanel" data-status="同一 Wi-Fi · 附近发现 2 台设备" data-caption="电脑端按 LocalSend 公开协议自动发现附近设备，也能和装了 LocalSend 的其他电脑、手机互传；搜不到时还可以填 IP 直连。">
+            <div class="td-device td-desktop">
+              <div class="td-window">
+                <div class="td-title"><i></i><i></i><i></i><span>幕光匣 · 互传</span><em>客厅电脑</em></div>
+                <div class="td-body">
+                  <div class="td-panel-head"><span>附近设备 · 自动发现</span><b>在线</b></div>
+                  <div class="td-peer-row">
+                    <span class="td-peer-ic">PC</span>
+                    <div class="td-peer-text"><strong>书房笔记本</strong><small>LocalSend · 同一 Wi-Fi</small></div>
+                    <span class="td-peer-state sending">发送中</span>
+                  </div>
+                  <div class="td-peer-row">
+                    <span class="td-peer-ic green">TV</span>
+                    <div class="td-peer-text"><strong>客厅电视</strong><small>LocalSend · 可接收</small></div>
+                    <span class="td-peer-state">可接收</span>
+                  </div>
+                  <div class="td-file">
+                    <span class="td-file-ic video">MKV</span>
+                    <div class="td-file-main"><strong>电影合集.mkv</strong><small>4.6 GB · 正在发送</small></div>
+                    <i class="td-bar"><b style="--w:100%"></b></i>
+                  </div>
+                  <div class="td-file">
+                    <span class="td-file-ic zip">ZIP</span>
+                    <div class="td-file-main"><strong>相册备份.zip</strong><small>860 MB</small></div>
+                    <i class="td-bar"><b style="--w:100%"></b></i>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="td-link" aria-hidden="true">
+              <span class="td-link-line"></span>
+              <span class="td-packet p1" style="--px:-24px">MKV</span>
+              <span class="td-packet p2" style="--px:4px">ZIP</span>
+              <span class="td-link-label">LocalSend 公开协议</span>
+            </div>
+
+            <div class="td-device td-laptop">
+              <div class="td-window">
+                <div class="td-title"><i></i><i></i><i></i><span>书房笔记本 · 互传</span><em>接收中</em></div>
+                <div class="td-body">
+                  <div class="td-panel-head"><span>正在接收 · 来自客厅电脑</span><b>在线</b></div>
+                  <div class="td-file">
+                    <span class="td-file-ic video">MKV</span>
+                    <div class="td-file-main"><strong>电影合集.mkv</strong><small>4.6 GB · 已完成</small></div>
+                  </div>
+                  <div class="td-file">
+                    <span class="td-file-ic zip">ZIP</span>
+                    <div class="td-file-main"><strong>相册备份.zip</strong><small>860 MB · 已完成</small></div>
+                  </div>
+                  <div class="td-toast">✓ 已保存到「互传文件」</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="transfer-caption" id="transferCaption">在电脑「互传」页选好文件，点一下手机开始发送；手机端「互传」页实时显示进度，收完直接保存到「互传文件」。</p>
+      </div>
+
+      <div class="transfer-points" data-stagger>
+        <article class="transfer-point reveal">
+          <span class="tp-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M5 12.5a7 7 0 0 1 12-4.9"/><path d="M17 4v4h-4"/><path d="M19 11.5a7 7 0 0 1-12 4.9"/><path d="M7 20v-4h4"/></svg>
+          </span>
+          <div>
+            <h3>同一 Wi-Fi 自动发现</h3>
+            <p>电脑端按 LocalSend 公开协议寻找附近设备，手机端连上电脑就能互传；不依赖外网，也可以填 IP 直连。</p>
+          </div>
+        </article>
+        <article class="transfer-point reveal">
+          <span class="tp-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3l8 3v5.5c0 4.6-3.1 8.2-8 9.5-4.9-1.3-8-4.9-8-9.5V6z"/><path d="M9 12.2l2.1 2.1L15.2 10"/></svg>
+          </span>
+          <div>
+            <h3>任意页面弹窗确认</h3>
+            <p>收到文件请求时，无论正在看直播还是浏览片库都会弹窗确认；点「接收」才开始写文件，不怕被打扰。</p>
+          </div>
+        </article>
+        <article class="transfer-point reveal">
+          <span class="tp-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6"/><path d="M9 13l3 3 3-3"/></svg>
+          </span>
+          <div>
+            <h3>默认收进「互传文件」</h3>
+            <p>收到的文件统一放进软件目录下的「互传文件」，不散落在桌面；传完就能在电脑或手机里直接打开播放。</p>
+          </div>
+        </article>
+        <article class="transfer-point reveal">
+          <span class="tp-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="2"/><path d="M7 18h5"/><rect x="15" y="9" width="6" height="11" rx="2"/><path d="M18 17h.01"/></svg>
+          </span>
+          <div>
+            <h3>电脑与手机双向</h3>
+            <p>电脑「互传」页能把文件发给手机；手机「互传」页也能选文件发给电脑，两边都有实时进度与收件清单。</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screenshots -->
+  <section id="screens" class="section section-alt" aria-labelledby="screens-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div>
+          <p class="eyebrow">INTERFACE</p>
+          <h2 id="screens-title">界面与细节</h2>
+        </div>
+        <p class="section-intro">当前版本的实机截图：频道列表、主题外观、关于与更新，以及下载与文析助手。点击任意图片可以放大查看。</p>
+      </div>
+
+      <div class="shots" data-stagger>
+        <figure class="shot-card reveal">
+          <button class="shot-btn" type="button" data-full="screenshots/muguangxia-live.webp" data-caption="直播频道：分组、省份归类、清晰度与延迟一眼可见">
+            <img src="screenshots/muguangxia-live.webp" alt="直播页，左侧为分组与省份，右侧为频道卡片，显示清晰度、线路数与延迟" width="1250" height="980" loading="lazy">
+            <span class="shot-zoom" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>
+            </span>
+          </button>
+          <figcaption><strong>直播频道</strong>分组、省份归类、清晰度与延迟一眼可见</figcaption>
+        </figure>
+
+        <figure class="shot-card reveal">
+          <button class="shot-btn" type="button" data-full="screenshots/muguangxia-themes.webp" data-caption="主题与光感：深空蓝（默认）、玻璃拟态、影院深色，四档沉浸光感可调">
+            <img src="screenshots/muguangxia-themes.webp" alt="设置页外观区域，展示深空蓝（默认）、玻璃拟态、影院深色三套主题与四档沉浸光感" width="1250" height="980" loading="lazy">
+            <span class="shot-zoom" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>
+            </span>
+          </button>
+          <figcaption><strong>主题与光感</strong>三套配色、四档沉浸光感，点了立刻生效</figcaption>
+        </figure>
+
+        <figure class="shot-card reveal">
+          <button class="shot-btn" type="button" data-full="screenshots/muguangxia-about.webp" data-caption="关于与更新：当前版本、引用来源、优势说明与检查更新">
+            <img src="screenshots/muguangxia-about.webp" alt="设置页关于与更新区域，展示当前版本 0.1.3.1、检查更新、引用来源与优势说明" width="1250" height="980" loading="lazy">
+            <span class="shot-zoom" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>
+            </span>
+          </button>
+          <figcaption><strong>关于与更新</strong>版本信息、引用来源与检查更新都在设置里</figcaption>
+        </figure>
+
+        <figure class="shot-card reveal">
+          <button class="shot-btn" type="button" data-full="screenshots/muguangxia-download.webp" data-caption="下载与文析助手：直链直接下载，磁力与网盘分享链接交给文析助手">
+            <img src="screenshots/muguangxia-download.webp" alt="下载页，包含下载地址输入框、开始下载与交给文析助手按钮" width="1250" height="980" loading="lazy">
+            <span class="shot-zoom" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>
+            </span>
+          </button>
+          <figcaption><strong>下载与文析助手</strong>直链直接下，磁力与网盘分享交给文析助手</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- Install -->
+  <section id="install" class="section" aria-labelledby="install-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div>
+          <p class="eyebrow">DOWNLOAD</p>
+          <h2 id="install-title">下载与安装</h2>
+        </div>
+        <p class="section-intro">当前版本 <strong>v0.1.3.1</strong>，面向 Windows 10 / 11 x64。安装包与更新清单只发布在 GitHub Releases；安装和升级都是覆盖方式，用户数据保持不变。</p>
+      </div>
+
+      <div class="install-grid" data-stagger>
+        <div class="platform-card reveal">
+          <div class="card-top">
+            <span class="platform-tag">Windows</span>
+            <span class="platform-ver">v0.1.3.1</span>
+          </div>
+          <h3>Windows 10 / 11 x64</h3>
+          <p class="platform-meta">安装包 <code>muguangxia-setup-0.1.3.1-amd64.exe</code>，内含 <code>mpv-2.dll</code> 与运行所需组件，按提示完成安装即可。</p>
+          <p><a class="btn btn-primary btn-sm" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">下载 Windows 安装包</a></p>
+          <ol class="steps">
+            <li>
+              <h4>运行安装包</h4>
+              <p>从 GitHub Releases 下载安装包并运行，按提示完成安装；默认装到当前用户目录，无需管理员权限。安装位置和主要文件在后续升级时保持不变。</p>
+            </li>
+            <li>
+              <h4>首次打开提示</h4>
+              <p>安装包未做商业代码签名，首次运行若遇到 Windows SmartScreen「未知发布者」，确认来自官方 Releases 后选择「仍要运行」。</p>
+            </li>
+            <li>
+              <h4>导入自己的片源</h4>
+              <p>打开「设置 → 片源管理」，导入自备的 IPTV 列表或 TVBox / CatVod 配置；不导入也能直接播放本地视频。</p>
+            </li>
+          </ol>
+        </div>
+
+        <div class="platform-card reveal">
+          <div class="card-top">
+            <span class="platform-tag tag-blue">更新</span>
+            <span class="platform-ver">自动更新默认开启</span>
+          </div>
+          <h3>覆盖更新与数据保留</h3>
+          <p class="platform-meta">设置页「检查更新」带「自动更新」开关：启动时自动检查并后台下载，退出软件时静默覆盖安装，下次打开就是新版本。</p>
+          <p><a class="btn btn-ghost btn-sm" href="https://github.com/20200505-1/muguangxia/releases" target="_blank" rel="noopener">查看全部更新记录</a></p>
+          <ol class="steps">
+            <li>
+              <h4>自动检查并安装</h4>
+              <p>启动时自动检查并在后台下载新版本，退出软件时自动覆盖安装；也可以随时在设置里点「检查更新」手动触发。</p>
+            </li>
+            <li>
+              <h4>用户数据原样保留</h4>
+              <p>直播源、影视源、网址、播放历史、追剧与互传文件不在替换清单里，更新与卸载都不会删除。数据目录固定为 <code>%APPDATA%\幕光匣</code>。</p>
+            </li>
+            <li>
+              <h4>兼容旧版与旧数据</h4>
+              <p>程序文件固定为 <code>幕光匣.exe</code>；从旧版升级时自动迁移旧程序文件名、旧数据目录和 WebView2 登录数据，原有内容保持不变。</p>
+            </li>
+          </ol>
+        </div>
+
+        <div class="platform-card reveal">
+          <div class="card-top">
+            <span class="platform-tag tag-soft">下载</span>
+            <span class="platform-ver">磁力 / 网盘</span>
+          </div>
+          <h3>交给文析助手</h3>
+          <p class="platform-meta">直链与小尺寸视频由幕光匣直接下载；磁力链接和网盘分享链接可以交给文析助手继续，补上内置下载之外的一种选择。</p>
+          <ol class="steps">
+            <li>
+              <h4>直链直接下载</h4>
+              <p>在「设置 → 下载」粘贴直链或 m3u8，由幕光匣直接下载，支持暂停和继续；电影与剧集可按类型保存到自己的目录。</p>
+            </li>
+            <li>
+              <h4>磁力 / 网盘交给文析助手</h4>
+              <p>粘贴磁力链接或网盘分享链接后点击「交给文析助手」，会带着已经粘贴好的链接直接打开文析助手。</p>
+            </li>
+            <li>
+              <h4>没装会自动提示</h4>
+              <p>如果电脑上还没有安装文析助手，会弹窗说明这个操作并给出文析助手的下载链接，点击即可下载安装；安装完成后回到幕光匣再点一次。</p>
+            </li>
+          </ol>
+          <p class="inline-note">只有在幕光匣自己下载不了磁力或网盘链接时，才需要走「交给文析助手」。</p>
+        </div>
+
+        <div class="platform-card reveal">
+          <div class="card-top">
+            <span class="platform-tag tag-soft">源码</span>
+            <span class="platform-ver">MIT License</span>
+          </div>
+          <h3>从源码构建</h3>
+          <p class="platform-meta">需要 Go 1.27.4+、Git、MyGo 构建工具与 <code>mpv-2.dll</code>；仓库不携带修改过的 mygo / mygo-player 源码，只放了两份补丁。</p>
+          <p><a class="btn btn-ghost btn-sm" href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">查看 GitHub 仓库</a></p>
+          <ol class="steps">
+            <li>
+              <h4>准备依赖</h4>
+              <p>把 <code>mpv-2.dll</code> 放到仓库根目录，首次构建前准备本地补丁模块：</p>
+              <pre><code>powershell -ExecutionPolicy Bypass -File scripts\prepare-forks.ps1</code></pre>
+            </li>
+            <li>
+              <h4>构建 Windows 版</h4>
+              <p>一条命令产出可执行文件、安装包与更新清单：</p>
+              <pre><code>powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1</code></pre>
+            </li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="start-note reveal">
+        <span class="start-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>
+        </span>
+        <div>
+          <strong>第一次打开幕光匣？</strong>
+          <p>点左下角「打开文件」选择视频，或直接把视频拖进窗口，不用配置任何片源即可播放。想看电视直播或从自备片源搜片，再到「设置 → 片源管理」导入自己的 m3u / TXT 列表或 TVBox / CatVod 配置即可；所有片源和网址都由你自己维护。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Disclaimer -->
+  <section id="disclaimer" class="section section-alt" aria-labelledby="disclaimer-title">
+    <div class="wrap">
+      <div class="legal-grid">
+        <div class="legal-intro reveal">
+          <p class="eyebrow">DISCLAIMER</p>
+          <h2 id="disclaimer-title">免责声明</h2>
+          <p class="section-intro">先把边界说清楚：我们只做播放器。</p>
+          <blockquote class="legal-quote">
+            <span class="quote-mark" aria-hidden="true">“</span>
+            幕光匣只是播放器。它不提供、不收录、不分发任何影视内容。
+          </blockquote>
+        </div>
+        <ul class="legal-list reveal">
+          <li><strong>软件本体不内置任何片源。</strong>不包含直播源、影视源，也不预置任何网站网址；所有频道表、影视配置和网站都由使用者自己添加和维护。</li>
+          <li><strong>配置与规则由使用者自己提供。</strong>片源是否可用、内容是否合规，取决于使用者导入的来源；使用后果由使用者自行承担。</li>
+          <li><strong>请自备合规片源。</strong>请遵守所在地法律法规与版权规定，支持正版内容；因使用第三方片源、网站或插件产生的版权、合规及其他责任，均由使用者自行承担。</li>
+          <li><strong>主要供作者本人和身边朋友自用。</strong>项目按 MIT 许可开源，欢迎参考与学习，但不对第三方片源或网站的可用性、合法性作任何担保。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Thanks -->
+  <section id="thanks" class="section" aria-labelledby="thanks-title">
+    <div class="wrap">
+      <div class="section-head reveal">
+        <div>
+          <p class="eyebrow">THANKS</p>
+          <h2 id="thanks-title">特别感谢</h2>
+        </div>
+        <p class="section-intro">没有这些开源工作与朋友们的反馈，就没有幕光匣。上游版权与第三方许可均按原样保留。</p>
+      </div>
+
+      <div class="thanks-grid" data-stagger>
+        <article class="thanks-card reveal">
+          <span class="thanks-no">01</span>
+          <h3>上游项目：小幕 Xiaomu</h3>
+          <p>幕光匣基于 <a href="https://github.com/arixbit/xiaomu-desktop" target="_blank" rel="noopener">arixbit/xiaomu-desktop</a>（MIT）二次开发，沿用其应用结构与多源播放方案，并保留上游版权声明。</p>
+          <a class="thanks-link" href="https://github.com/arixbit/xiaomu-desktop" target="_blank" rel="noopener">arixbit/xiaomu-desktop <span aria-hidden="true">↗</span></a>
+        </article>
+
+        <article class="thanks-card reveal">
+          <span class="thanks-no">02</span>
+          <h3>MyGo 与 Egoist</h3>
+          <p>桌面应用框架与界面基础（MIT），让幕光匣可以做成原生单窗口，而不是套壳网页。</p>
+          <a class="thanks-link" href="https://github.com/egoist/mygo" target="_blank" rel="noopener">egoist/mygo <span aria-hidden="true">↗</span></a>
+        </article>
+
+        <article class="thanks-card reveal">
+          <span class="thanks-no">03</span>
+          <h3>mygo-player 与 libmpv</h3>
+          <p>播放后端封装与播放内核：动态链接 libmpv（LGPL-2.1-or-later），为硬解、字幕、弹幕与画中画提供基础。</p>
+          <a class="thanks-link" href="https://github.com/arixbit/mygo-player" target="_blank" rel="noopener">arixbit/mygo-player <span aria-hidden="true">↗</span></a>
+        </article>
+
+        <article class="thanks-card reveal">
+          <span class="thanks-no">04</span>
+          <h3>LocalSend</h3>
+          <p>同网互传按 LocalSend 公开协议自行实现，未复制其代码；感谢它把局域网设备互传的协议设计得简单清楚。</p>
+          <a class="thanks-link" href="https://github.com/localsend/localsend" target="_blank" rel="noopener">localsend/localsend <span aria-hidden="true">↗</span></a>
+        </article>
+
+        <article class="thanks-card reveal">
+          <span class="thanks-no">05</span>
+          <h3>文析助手</h3>
+          <p>为磁力链接与网盘分享链接提供接续下载，补齐内置下载之外的场景；感谢配合与支持。</p>
+          <p class="thanks-note">「交给文析助手」会带着已经粘贴好的链接直接打开它，未安装时会弹出说明和下载链接。</p>
+        </article>
+
+        <article class="thanks-card reveal">
+          <span class="thanks-no">06</span>
+          <h3>开源依赖与朋友</h3>
+          <p>感谢所有第三方 Go 依赖与组件的维护者，完整清单见 <code>THIRD_PARTY_NOTICES.txt</code>；也感谢每一位使用、反馈和建议的朋友。</p>
+          <a class="thanks-link" href="https://github.com/20200505-1/muguangxia/blob/main/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noopener">查看第三方许可 <span aria-hidden="true">↗</span></a>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Closing CTA -->
+  <section class="cta-band" aria-label="下载幕光匣">
+    <div class="wrap">
+      <div class="cta-inner reveal">
+        <div class="cta-copy">
+          <img src="assets/icon.svg" alt="" width="56" height="56">
+          <div>
+            <h2>一个入口，<br class="cta-break">聚合你自己的所有片源。</h2>
+            <p>幕光匣 v0.1.3.1 · Windows 10 / 11 x64 · 免费开源 MIT</p>
+          </div>
+        </div>
+        <div class="cta-actions">
+          <a class="btn btn-primary" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">下载最新版</a>
+          <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">GitHub 仓库</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot-inner">
+    <div class="foot-top">
+      <div>
+        <a class="brand" href="#top" aria-label="回到顶部">
+          <img src="assets/icon.svg" alt="" width="30" height="30">
+          <span>幕光匣</span>
+        </a>
+        <p>原生多源桌面播放器 · 只做播放器，不提供片源。</p>
+      </div>
+      <nav class="foot-links" aria-label="页脚导航">
+        <a href="#features">功能</a>
+        <a href="#transfer">互传</a>
+        <a href="#screens">界面</a>
+        <a href="#install">下载与安装</a>
+        <a href="#disclaimer">免责声明</a>
+        <a href="#thanks">特别感谢</a>
+        <a href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/20200505-1/muguangxia/issues" target="_blank" rel="noopener">Issues</a>
+      </nav>
+    </div>
+    <div class="foot-bottom">
+      <p class="foot-small">Copyright (c) 2026 arixbit · Copyright (c) 2026 Muguangxia contributors · MIT License</p>
+      <p class="foot-small">幕光匣不内置任何片源、直播源、影视源或网址，请自备合规片源。</p>
+    </div>
+  </div>
+</footer>
+
+<button class="to-top" id="toTop" type="button" aria-label="回到顶部" title="回到顶部">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M5 12l7-7 7 7"/></svg>
+</button>
+
+<!-- Lightbox -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="查看大图" aria-hidden="true">
+  <div class="lb-backdrop" data-close></div>
+  <div class="lb-dialog">
+    <button class="lb-close" type="button" aria-label="关闭大图" data-close>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <button class="lb-nav lb-prev" type="button" aria-label="上一张">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <button class="lb-nav lb-next" type="button" aria-label="下一张">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+    </button>
+    <img class="lb-img" id="lbImg" src="" alt="">
+    <div class="lb-bar">
+      <p class="lb-caption" id="lbCaption"></p>
+      <span class="lb-count" id="lbCount"></span>
+    </div>
+  </div>
+</div>
+
+<script src="assets/app.js" defer></script>
+</body>
+</html>

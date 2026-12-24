@@ -194,29 +194,30 @@ func appDarkTheme(c *ui.Context) *ui.Theme {
 	return th
 }
 
-// uiThemeID 是界面配色的编号。两套：影院深色（一直都在，默认）和
+// uiThemeID 是界面配色的编号。三套：深空蓝（默认）、影院深色和
 // 玻璃拟态（渐变底 + 半透明白玻璃 + 亮描边）。
 type uiThemeID int
 
 const (
 	themeCinema uiThemeID = iota
 	themeGlass
-	// themeLx 是照 LxMine 底层配色做的一套：中性近黑底 + 天蓝点缀 + 白山半透面。
+	// themeLx 是照 LxMine 底层配色做的一套：深蓝渐变 + 天蓝光斑 + 半透蓝卡面。
 	themeLx
 )
 
 // currentUITheme 是当前生效的主题。paletteFor 每帧都会读它，所以切换后
 // 下一帧就换过来，不用重建窗口。单窗口应用，包级变量够用。
-var currentUITheme = themeCinema
+// 默认用「深空蓝」，老配置没有 theme 字段时也落到这一套。
+var currentUITheme = themeLx
 
 func themeFromName(name string) uiThemeID {
 	switch name {
+	case "cinema":
+		return themeCinema
 	case "glass":
 		return themeGlass
-	case "lx":
-		return themeLx
 	}
-	return themeCinema
+	return themeLx
 }
 
 func (t uiThemeID) name() string {
@@ -253,7 +254,7 @@ func (t uiThemeID) blurb() string {
 // 给那些拿不到 *ui.Context、又必须画强调色的地方（直播卡片的选中底、播放器
 // 进度条与置顶按钮、弹幕搜索框、分享卡片的进度点）直接取值。主题一换，
 // 下一帧所有把手就一起变，不会留下别的主题的橙色残留。
-var currentAccent = brandAccentDark
+var currentAccent = ui.RGBA(100, 210, 255, 0.95)
 
 // accentAlpha 返回当前强调色的半透明版本。
 func accentAlpha(a float32) ui.Color { return currentAccent.Alpha(a) }
@@ -268,6 +269,8 @@ func syncAccentTokens(p appPalette) {
 	playerCoral = p.accent
 	playerCoralSoft = p.accent.Alpha(0.18)
 	playerCoralBorder = p.accent.Alpha(0.55)
+	playerEpisodeActive = p.accent
+	playerEpisodeActiveBorder = p.accentLightText
 }
 
 func paletteFor(c *ui.Context) appPalette {

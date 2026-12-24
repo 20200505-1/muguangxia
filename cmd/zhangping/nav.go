@@ -630,6 +630,7 @@ func (a *app) shell(c *ui.Context) {
 			a.localPosterSettingsDialog(c)
 			a.shareDialog(c)
 			a.localSendRequestDialog(c)
+			a.asterLinkInstallDialog(c)
 		})
 	})
 }

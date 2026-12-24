@@ -364,7 +364,7 @@ func (a *app) panelSeriesSkipsInline(c *ui.Context, panelContentH float32) {
 				Cursor(ui.CursorPointer).Label("片头片尾").Expanded(a.panelSkipOpen)
 			fg := playerText
 			if foldBtn.Hovered() {
-				fg = ui.RGB(255, 182, 159)
+				fg = ui.RGB(169, 230, 255)
 			}
 			animFg := foldBtn.AnimateColor("skip-fold-fg", fg, animColor)
 			applyPressPose(foldBtn)

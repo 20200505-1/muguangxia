@@ -52,7 +52,7 @@ func (a *app) settingsView(c *ui.Context) {
 					a.switchTab(routeSources)
 				}
 				ui.Divider(c).FillWidth()
-				if settingsActionRow(c, p, "下载", "用文析助手下载链接，进度和已完成都在这儿", "打开下载") {
+				if settingsActionRow(c, p, "下载", "直链由幕光匣下载，磁力与网盘分享链接交给文析助手", "打开下载") {
 					a.switchTab(routeDownload)
 				}
 				ui.Divider(c).FillWidth()
@@ -66,9 +66,9 @@ func (a *app) settingsView(c *ui.Context) {
 			})
 
 			settingsCard(c, p, "外观", "挑一套配色和光感档位，点了立刻生效。", func() {
+				a.themeChoiceCard(c, themeLx)
 				a.themeChoiceCard(c, themeCinema)
 				a.themeChoiceCard(c, themeGlass)
-				a.themeChoiceCard(c, themeLx)
 				a.lightSlider(c, p)
 			})
 

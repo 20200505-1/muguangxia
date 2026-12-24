@@ -702,7 +702,7 @@ func danmakuPopoverChip(c *ui.Context, label, a11yLabel string, active bool) ui.
 	if active {
 		bg = playerCoralSoft
 		border = playerCoralBorder
-		fg = ui.RGB(255, 168, 146)
+		fg = ui.RGB(169, 230, 255)
 	}
 	btn := ui.ButtonBase(c.Key("dm-pop-chip-"+a11yLabel)).Padding(4, 7).Radius(12).Center().
 		Cursor(ui.CursorPointer).Label(a11yLabel)
@@ -744,8 +744,8 @@ func (a *app) danmakuPopover(c *ui.Context, anchor ui.Element) {
 			searchBtn.Background(searchBtn.AnimateColor("dm-search-bg", searchBg, animColor))
 			applyPressPose(searchBtn)
 			searchBtn.Children(func() {
-				ui.Text(c, "换集/搜片").FontSize(11).TextColor(ui.RGB(255, 168, 146)).SingleLine().PassThrough()
-				ui.Icon(c, iconChevronRight).Size(12, 12).TextColor(ui.RGB(255, 168, 146)).PassThrough()
+				ui.Text(c, "换集/搜片").FontSize(11).TextColor(ui.RGB(169, 230, 255)).SingleLine().PassThrough()
+				ui.Icon(c, iconChevronRight).Size(12, 12).TextColor(ui.RGB(169, 230, 255)).PassThrough()
 			})
 			if searchBtn.Clicked() {
 				a.openDanmakuDialog()

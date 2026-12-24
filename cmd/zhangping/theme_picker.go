@@ -103,9 +103,9 @@ func (a *app) themeDialog(c *ui.Context) {
 		ui.Text(c, "外观").FontSize(dialogTitleFontSize).Bold()
 		dialogLead(c, "挑一套界面配色，点了就换，不用重启。")
 		ui.Column(c).FillWidth().Gap(10).Children(func() {
+			a.themeChoiceCard(c, themeLx)
 			a.themeChoiceCard(c, themeCinema)
 			a.themeChoiceCard(c, themeGlass)
-			a.themeChoiceCard(c, themeLx)
 		})
 		a.lightSlider(c, p)
 		ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
@@ -173,22 +173,26 @@ func (a *app) themeChoiceCard(c *ui.Context, id uiThemeID) {
 				{Color: ui.Hex("#2f78b5"), At: 0.5},
 				{Color: ui.Hex("#16233c"), At: 1},
 			}})
-			swatch.Draw(func(p *ui.Painter, r ui.Rect) {
-				c0 := ui.RGBA(56, 189, 248, 0.55)
-				p.FillRadialGradient(r, ui.RadialGradient{
-					Center: ui.Point{X: 0.2, Y: 0.12},
-					Radius: max(r.W, r.H) * 0.9,
-					Stops: []ui.GradientStop{
-						{Color: c0, At: 0},
-						{Color: ui.RGBA(56, 189, 248, 0.20), At: 0.6},
-						{Color: ui.Transparent, At: 1},
-					},
-				}, 0)
-			})
 		default:
 			swatch.LinearGradient(darkBackdrop)
 		}
 		swatch.Children(func() {
+			if id == themeLx {
+				// 高光画在 swatch 的子元素上，才会跟着父级圆角一起裁剪；
+				// 直接挂在 swatch.Draw 上会画到圆角外面，把缩略图裁成方块。
+				ui.Box(c).Absolute().Fill().PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+					c0 := ui.RGBA(56, 189, 248, 0.55)
+					p.FillRadialGradient(r, ui.RadialGradient{
+						Center: ui.Point{X: 0.2, Y: 0.12},
+						Radius: max(r.W, r.H) * 0.9,
+						Stops: []ui.GradientStop{
+							{Color: c0, At: 0},
+							{Color: ui.RGBA(56, 189, 248, 0.20), At: 0.6},
+							{Color: ui.Transparent, At: 1},
+						},
+					}, 0)
+				})
+			}
 			chip := ui.Box(c).Absolute().Left(8).Top(8).Width(72).Height(26).Radius(10)
 			switch id {
 			case themeGlass:

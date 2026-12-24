@@ -3,26 +3,25 @@ package main
 // remotePage 是手机打开的那一页。故意写成单文件、无外部依赖：手机浏览器打开
 // 就能用，所有请求都带上地址里的配对码。
 //
-// 配色和动效照 LxMine（安卓版 mine-stage/lxmine/style.css）那套深色舞台：
-// 近黑底 + 青绿/暖金两团舞台光 + 金色强调色 + 半透磨砂面，动效走
-// cubic-bezier(.2,1.16,.3,1) 的弹簧手感。
+// 配色和动效与电脑端「深空蓝」主题一致：深蓝渐变底 + 天蓝光斑 + 天蓝强调色
+// + 半透蓝磨砂面，动效走 cubic-bezier(.2,1.16,.3,1) 的弹簧手感。
 const remotePage = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#07080a">
+<meta name="theme-color" content="#0d1428">
 <title>幕光匣遥控</title>
 <style>
   :root {
     color-scheme: dark;
-    --bg: #07080a;
+    --bg: #0d1428;
     --text: #f5f4f2;
     --muted: #9b9c9f;
-    --line: rgba(255, 255, 255, .1);
-    --accent: #f4d28a;
-    --accent-ink: #14120b;
-    --glass: rgba(10, 12, 14, .44);
+    --line: rgba(255, 255, 255, .13);
+    --accent: #64d2ff;
+    --accent-ink: #081018;
+    --glass: rgba(22, 34, 60, .62);
     --spring: cubic-bezier(.2, 1.16, .3, 1);
     --radius: 20px;
   }
@@ -32,9 +31,9 @@ const remotePage = `<!doctype html>
     margin: 0; padding: 18px 14px 34px; color: var(--text); overflow-x: hidden;
     font: 15px/1.55 "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", -apple-system, sans-serif;
     background:
-      radial-gradient(90% 62% at 50% 112%, rgba(83, 115, 106, .55) 0%, transparent 62%),
-      radial-gradient(60% 44% at 84% -6%, rgba(211, 182, 111, .20) 0%, transparent 70%),
-      linear-gradient(180deg, #060708 0%, #0f1b1f 52%, #050607 100%);
+      radial-gradient(90% 62% at 50% 112%, rgba(30, 58, 95, .72) 0%, transparent 62%),
+      radial-gradient(60% 44% at 84% -6%, rgba(56, 189, 248, .18) 0%, transparent 70%),
+      linear-gradient(180deg, #0d1428 0%, #1a3050 58%, #0f1728 100%);
     background-attachment: fixed;
   }
   body::after {
@@ -66,19 +65,19 @@ const remotePage = `<!doctype html>
   button:active { transform: scale(.96); }
   button:disabled { opacity: .55; }
   button.primary {
-    background: linear-gradient(180deg, #fbe6b4, var(--accent)); border-color: transparent;
-    color: var(--accent-ink); box-shadow: 0 8px 22px rgba(244, 210, 138, .18), inset 0 1px 0 rgba(255, 255, 255, .5);
+    background: linear-gradient(180deg, #a9e6ff, var(--accent)); border-color: transparent;
+    color: var(--accent-ink); box-shadow: 0 8px 22px rgba(100, 210, 255, .22), inset 0 1px 0 rgba(255, 255, 255, .45);
   }
   input, select {
     width: 100%; padding: 11px 12px; border-radius: 13px; border: .5px solid rgba(255, 255, 255, .16);
-    background: rgba(0, 0, 0, .32); color: var(--text); font-size: 14.5px;
+    background: rgba(8, 13, 24, .42); color: var(--text); font-size: 14.5px;
     transition: border-color .2s ease, background .2s ease;
   }
-  input:focus, select:focus { outline: none; border-color: rgba(244, 210, 138, .65); background: rgba(0, 0, 0, .42); }
+  input:focus, select:focus { outline: none; border-color: rgba(100, 210, 255, .65); background: rgba(8, 13, 24, .58); }
   label { display: block; color: var(--muted); font-size: 12.5px; margin: 10px 0 5px; }
   .msg { font-size: 12.5px; margin-top: 10px; color: var(--muted); word-break: break-all; }
   .msg.err { color: #ff9c8a; }
-  .msg.ok { color: #8fd9a8; }
+  .msg.ok { color: #7ee2a0; }
   .range { display: flex; align-items: center; gap: 10px; margin-top: 12px; min-width: 0; }
   .range > span { flex: 0 0 auto; white-space: nowrap; }
   .range input[type=range] { flex: 1 1 0; width: auto; min-width: 0; padding: 0; background: none; border: none; accent-color: var(--accent); }
@@ -96,8 +95,8 @@ const remotePage = `<!doctype html>
   .seg button.on { color: var(--accent-ink); }
   .seg-pill {
     position: absolute; top: 4px; left: 4px; height: calc(100% - 8px); width: calc(50% - 6px);
-    border-radius: 13px; background: linear-gradient(180deg, #fbe6b4, var(--accent));
-    box-shadow: 0 8px 20px rgba(244, 210, 138, .22), inset 0 1px 0 rgba(255, 255, 255, .55);
+    border-radius: 13px; background: linear-gradient(180deg, #a9e6ff, var(--accent));
+    box-shadow: 0 8px 20px rgba(100, 210, 255, .24), inset 0 1px 0 rgba(255, 255, 255, .5);
     transition: transform .42s var(--spring);
   }
   .seg.vod .seg-pill { transform: translateX(calc(100% + 4px)); }
@@ -129,7 +128,7 @@ const remotePage = `<!doctype html>
     transition: transform .2s cubic-bezier(.2, .8, .2, 1), background .2s ease;
   }
   .hit:active { transform: scale(.985); background: rgba(255, 255, 255, .11); }
-  .hit img { width: 46px; height: 64px; border-radius: 10px; object-fit: cover; background: #141618; flex: 0 0 auto; }
+  .hit img { width: 46px; height: 64px; border-radius: 10px; object-fit: cover; background: #16233c; flex: 0 0 auto; }
   .hit .body { flex: 1 1 auto; min-width: 0; }
   .hit .name { font-size: 14.5px; font-weight: 600; word-break: break-all; }
   .hit .note { color: var(--muted); font-size: 12px; margin-top: 2px; }

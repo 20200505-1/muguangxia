@@ -49,8 +49,8 @@ type playerPreferences struct {
 	// NavOrder 记住侧栏菜单被拖成的顺序：存 routeKind 的数值，用逗号连着，缺的条目按默认顺序补在后面。
 	NavOrder string `json:"nav_order,omitempty"`
 
-	// Theme 记住界面主题：cinema（影院深色，默认）或 glass（玻璃拟态）。
-	// 空值按 cinema 处理，老配置文件不用迁移。
+	// Theme 记住界面主题：lx（深空蓝，默认）、cinema（影院深色）或 glass（玻璃拟态）。
+	// 空值按深空蓝处理，老配置文件不用迁移；用户主动选过别的主题则沿用其选择。
 	Theme string `json:"theme,omitempty"`
 
 	// Light 记住「沉浸光感」档位：strong / balanced / weak / off。

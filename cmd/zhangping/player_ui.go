@@ -8,24 +8,24 @@ import (
 	"strings"
 	"time"
 
-	"zhangping/internal/catalog"
-	"zhangping/internal/library"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+	"zhangping/internal/catalog"
+	"zhangping/internal/library"
 )
 
 var (
-	playerInk                 = ui.RGB(9, 15, 31)
-	playerText                = ui.RGB(248, 249, 255)
-	playerMutedText           = ui.RGBA(248, 249, 255, 0.70)
+	playerInk       = ui.RGB(9, 15, 31)
+	playerText      = ui.RGB(248, 249, 255)
+	playerMutedText = ui.RGBA(248, 249, 255, 0.70)
 	// 播放器强调色：名字里的 Coral 是影院主题那会儿留下的，语义上就是「主题
 	// 强调色」。三档都由 syncAccentTokens 每帧按当前主题刷新，所以换成深空蓝
 	// 之后播放器的进度条、置顶按钮会一起变天蓝，不会残留橙色。
-	playerCoral               = ui.RGBA(255, 90, 64, 0.94)
-	playerCoralSoft           = ui.RGBA(255, 90, 64, 0.18)
-	playerCoralBorder         = ui.RGBA(255, 90, 64, 0.55)
-	playerEpisodeActive       = ui.RGB(233, 88, 59)
-	playerEpisodeActiveBorder = ui.RGB(255, 118, 91)
+	playerCoral               = ui.RGBA(100, 210, 255, 0.95)
+	playerCoralSoft           = ui.RGBA(100, 210, 255, 0.18)
+	playerCoralBorder         = ui.RGBA(100, 210, 255, 0.55)
+	playerEpisodeActive       = ui.RGB(100, 210, 255)
+	playerEpisodeActiveBorder = ui.RGB(169, 230, 255)
 	playerDividerColor        = ui.RGBA(255, 255, 255, 0.16)
 	playerPopoverBg           = ui.RGBA(18, 22, 34, 0.94)
 	playerPopoverBorder       = ui.RGBA(255, 255, 255, 0.14)
@@ -648,6 +648,7 @@ func (a *app) playerScreen(c *ui.Context) {
 		a.panAuthPromptDialog(c)
 		a.shareDialog(c)
 		a.localSendRequestDialog(c)
+		a.asterLinkInstallDialog(c)
 	})
 }
 
@@ -1362,7 +1363,7 @@ func (a *app) playerControls(c *ui.Context, p mediaPlayer, hasEpisodes, compact 
 						Background(playerCoralSoft).Border(1, playerCoralBorder)
 					applyPressPose(retBtn)
 					retBtn.Children(func() {
-						ui.Text(c, "返回直播").FontSize(12).TextColor(ui.RGB(255, 168, 146)).SingleLine().PassThrough()
+						ui.Text(c, "返回直播").FontSize(12).TextColor(ui.RGB(169, 230, 255)).SingleLine().PassThrough()
 					})
 					if retBtn.Clicked() {
 						a.playLiveChannel(live.playingChannel, live.playingStream)
@@ -1754,7 +1755,7 @@ func (a *app) panelLineChip(c *ui.Context, key, label string, selected, medium, 
 	if selected {
 		bg = playerCoralSoft
 		border = playerCoralBorder
-		fg = ui.RGB(255, 163, 137)
+		fg = ui.RGB(169, 230, 255)
 	} else if hovered {
 		bg = ui.RGBA(255, 255, 255, 0.13)
 		border = ui.RGBA(255, 255, 255, 0.20)
@@ -2257,7 +2258,7 @@ func (a *app) panelSources(c *ui.Context, candidates []library.Item, panelBounds
 					mi.Content(func(mc ui.MenuItemContent) {
 						fg := mc.Text
 						if selected && !mc.Highlighted {
-							fg = ui.RGB(255, 178, 154)
+							fg = ui.RGB(169, 230, 255)
 						}
 						ui.Row(mc.Context).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 							a.hoverMarqueeText(mc.Context, marqueeTextOptions{
@@ -3085,7 +3086,7 @@ func (a *app) speedControls(c *ui.Context, p mediaPlayer) {
 	if custom {
 		bg = playerCoralSoft
 		border = playerCoralBorder
-		fg = ui.RGB(255, 168, 146)
+		fg = ui.RGB(169, 230, 255)
 	} else if a.playerPopovers.speed {
 		bg = ui.RGBA(255, 255, 255, 0.14)
 	} else if btn.Hovered() {

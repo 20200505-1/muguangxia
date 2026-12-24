@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"zhangping/internal/pan"
 )
 
 // A web link is downloaded by 幕光匣 itself into <downloadRoot>\<title>\<file>,
@@ -65,6 +67,11 @@ type downloadState struct {
 	series bool
 	// root 是下载页上那个可编辑的下载位置，改完点「应用」才生效。
 	root string
+	// asterOpen 是「未安装文析助手」的说明弹窗；asterLink 记住刚才粘贴的链接，
+	// 安装完点「再次交给文析助手」时原样带过去，不用重新粘贴。
+	asterOpen bool
+	asterLink string
+	asterMsg  string
 
 	mu  sync.Mutex
 	sem chan struct{}
@@ -79,8 +86,62 @@ type downloadPrefs struct {
 
 var downloadHTTPClient = &http.Client{}
 
+// 文析助手是第三方开源网盘/磁力下载工具；这里只打开它的官方安装包下载链接，
+// 不在安装包里捆绑分发。安装完成后由用户回到幕光匣再次点击即可。
+const asterLinkSetupURL = "https://github.com/z7786/wenxi/releases/download/v2.6.0%2B260/asterlink-2.6.0%2B260-windows-x64-setup.exe"
+
+// errAsterLinkNotInstalled 用来区分「电脑没装文析助手」和其它启动失败，
+// 前者弹安装说明弹窗，后者只显示错误信息。
+var errAsterLinkNotInstalled = errors.New("未检测到文析助手")
+
 func isMagnetLink(link string) bool {
 	return strings.HasPrefix(strings.ToLower(link), "magnet:?")
+}
+
+// isCloudShareLink 判断一条链接是不是幕光匣下载页处理不了的网盘分享链接。
+// 先复用网盘播放那套解析规则，再补上幕光匣不直接解析、但文析助手支持的常见网盘域名。
+func isCloudShareLink(raw string) bool {
+	link := cleanUserURL(raw)
+	if link == "" {
+		return false
+	}
+	if _, ok := pan.ParseShareURL(link); ok {
+		return true
+	}
+	if strings.Contains(link, "提取码") || strings.Contains(link, "访问码") || strings.Contains(link, "提取密码") {
+		return true
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, "lanzou") {
+		return true
+	}
+	for _, domain := range []string{
+		"pan.baidu.com", "yun.baidu.com",
+		"pan.quark.cn", "drive.uc.cn",
+		"alipan.com", "aliyundrive.com",
+		"cloud.189.cn", "pan.xunlei.com",
+		"115.com", "115cdn.com", "anxia.com",
+		"123pan.com", "123pan.cn", "123684.com", "123865.com", "123912.com",
+		"pikpak.com", "mypikpak.com",
+		"weiyun.com", "jianguoyun.com",
+		"yun.139.com", "caiyun.139.com", "pan.wo.cn",
+		"ctfile.com",
+	} {
+		if host == domain || strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
+// downloadNeedsAsterLink：磁力链接和网盘分享链接幕光匣下载不了，交给文析助手；
+// 普通 http/https 文件直链仍然由幕光匣自己下载。
+func downloadNeedsAsterLink(link string) bool {
+	return isMagnetLink(link) || isCloudShareLink(link)
 }
 
 // downloadTarget trims a pasted address and accepts only a web link or a
@@ -88,14 +149,19 @@ func isMagnetLink(link string) bool {
 func downloadTarget(raw string) (string, error) {
 	link := cleanUserURL(raw)
 	if link == "" {
-		return "", errors.New("请先粘贴下载地址或磁力链接")
+		return "", errors.New("请先粘贴下载地址、磁力链接或网盘分享链接")
 	}
 	if isMagnetLink(link) {
 		return link, nil
 	}
+	// 网盘分享文本后面常带「提取码: abcd」或空格，先把整段交给文析助手；
+	// 它能自己识别链接和提取码。
+	if isCloudShareLink(link) {
+		return link, nil
+	}
 	u, err := url.Parse(link)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", errors.New("只支持 http/https 直链或 magnet 磁力链接")
+		return "", errors.New("只支持 http/https 直链、magnet 磁力链接或网盘分享链接")
 	}
 	return link, nil
 }
@@ -247,27 +313,87 @@ func (a *app) downloadSemaphore() chan struct{} {
 	return a.download.sem
 }
 
-// submitDownload starts a web download or hands a magnet link to 文析助手.
+// submitDownload starts a web download; magnet and cloud-share links, which
+// 幕光匣 cannot fetch itself, are handed to 文析助手.
 func (a *app) submitDownload(raw, title string, series bool) {
 	link, err := downloadTarget(raw)
 	if err != nil {
 		a.download.err, a.download.notice = err.Error(), ""
 		return
 	}
-	if isMagnetLink(link) {
-		if a.openDownload == nil {
-			a.download.err = "当前版本不支持调用文析助手"
-			return
-		}
-		if err := a.openDownload(link); err != nil {
-			a.download.err, a.download.notice = err.Error(), ""
-			return
-		}
-		a.download.err = ""
-		a.download.notice = "磁力链接已交给文析助手：保存位置请在它的窗口里手动选择"
+	if downloadNeedsAsterLink(link) {
+		a.openAsterLinkWith(link)
 		return
 	}
 	a.startDownload(link, title, series)
+}
+
+// handoffToAsterLink 是「交给文析助手」按钮：带着输入框里已经粘贴好的链接
+// 打开文析助手；直链幕光匣自己能下，不往那边送。
+func (a *app) handoffToAsterLink(raw string) {
+	link, err := downloadTarget(raw)
+	if err != nil {
+		a.download.err, a.download.notice = err.Error(), ""
+		return
+	}
+	if !downloadNeedsAsterLink(link) {
+		a.download.err, a.download.notice = "", "这个链接幕光匣可以直接下载，请点「开始下载」"
+		return
+	}
+	a.openAsterLinkWith(link)
+}
+
+// openAsterLinkWith 把链接交给文析助手；没装时弹说明弹窗而不是只留一行红字。
+func (a *app) openAsterLinkWith(link string) {
+	if a.openDownload == nil {
+		a.download.err, a.download.notice = "当前版本不支持调用文析助手", ""
+		return
+	}
+	if err := a.openDownload(link); err != nil {
+		if errors.Is(err, errAsterLinkNotInstalled) {
+			a.download.asterOpen = true
+			a.download.asterLink = link
+			a.download.asterMsg = ""
+			a.download.err, a.download.notice = "", ""
+			return
+		}
+		a.download.err, a.download.notice = err.Error(), ""
+		return
+	}
+	a.download.asterOpen = false
+	a.download.asterLink = ""
+	a.download.asterMsg = ""
+	a.download.err = ""
+	a.download.notice = "已带着链接打开文析助手：保存位置请在它的窗口里选择"
+}
+
+// retryAsterLinkHandoff 是安装弹窗里的「再次交给文析助手」：装好后直接重试。
+func (a *app) retryAsterLinkHandoff() {
+	link := a.download.asterLink
+	if link == "" {
+		a.download.asterOpen = false
+		return
+	}
+	if a.openDownload == nil {
+		a.download.asterOpen = false
+		a.download.err = "当前版本不支持调用文析助手"
+		return
+	}
+	if err := a.openDownload(link); err != nil {
+		if errors.Is(err, errAsterLinkNotInstalled) {
+			a.download.asterMsg = "还没有检测到文析助手，请先完成安装后再试。"
+			return
+		}
+		a.download.asterOpen = false
+		a.download.asterMsg = ""
+		a.download.err, a.download.notice = err.Error(), ""
+		return
+	}
+	a.download.asterOpen = false
+	a.download.asterLink = ""
+	a.download.asterMsg = ""
+	a.download.err = ""
+	a.download.notice = "已带着链接打开文析助手：保存位置请在它的窗口里选择"
 }
 
 // startDownload puts a series under <downloadRoot>\<剧名>\ and a movie directly
@@ -567,9 +693,9 @@ func (a *app) downloadView(c *ui.Context) {
 			card := ui.Column(c).FillWidth().MaxWidth(860).Padding(20).Gap(12).Radius(16)
 			applyPane(card, p, p.surfaceMat)
 			card.Children(func() {
-				ui.Text(c, "下载地址 / 磁力链接").FontSize(13).TextColor(p.textMuted)
+				ui.Text(c, "下载地址 / 磁力链接 / 网盘分享链接").FontSize(13).TextColor(p.textMuted)
 				ui.TextInput(c, &a.download.input).Label("下载地址").
-					Placeholder("https://… 或 magnet:?xt=urn:btih:…").FillWidth().AutoFocus().Submitted()
+					Placeholder("https://…、magnet:?xt=… 或网盘分享链接").FillWidth().AutoFocus().Submitted()
 				ui.TextInput(c, &a.download.title).Label("剧名").
 					Placeholder(downloadTitlePlaceholder(a.download.series)).FillWidth()
 				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
@@ -591,11 +717,10 @@ func (a *app) downloadView(c *ui.Context) {
 						a.submitDownload(link, name, series)
 					}
 					if glassButton(c, "交给文析助手").Clicked() {
-						if a.openDownload == nil {
-							a.download.err = "当前版本不支持调用文析助手"
-						} else if err := a.openDownload(""); err != nil {
-							a.download.err = err.Error()
-						}
+						a.download.mu.Lock()
+						link := a.download.input
+						a.download.mu.Unlock()
+						a.handoffToAsterLink(link)
 					}
 					if glassButton(c, "打开 "+downloadRoot).Clicked() {
 						c.OpenURL("file:///" + strings.ReplaceAll(downloadRoot, `\`, "/"))
@@ -614,7 +739,7 @@ func (a *app) downloadView(c *ui.Context) {
 					ui.Text(c, notice).FontSize(12.5).TextColor(p.textMuted).SingleLine()
 				}
 				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "剧集保存到 "+downloadRoot+`\<剧名>\，电影直接放 `+downloadRoot+`\；直链和 .m3u8 可暂停、继续。磁力链接交给文析助手，保存位置在它的窗口里选择。`).
+					ui.Text(c, "剧集保存到 "+downloadRoot+`\<剧名>\，电影直接放 `+downloadRoot+`\；直链和 .m3u8 可暂停、继续。磁力链接和网盘分享链接幕光匣下载不了，交给文析助手打开，保存位置在它的窗口里选择。`).
 						FontSize(12).TextColor(p.textFaint).Grow(1)
 					// 按钮文字就是显示文字，别指望 Label()——那是无障碍标签。
 					// 不足 1 MB 不报数字，省得出现"58 KB"这种让人以为按钮坏了的数。
@@ -665,6 +790,46 @@ func (a *app) downloadView(c *ui.Context) {
 	if downloading {
 		c.After(250 * time.Millisecond)
 	}
+}
+
+// asterLinkInstallDialog 说明为什么需要文析助手，并提供它的官方安装包链接；
+// 链接和「再次交给文析助手」都放在同一个弹窗里，装完不用重新粘贴。
+func (a *app) asterLinkInstallDialog(c *ui.Context) {
+	if !a.download.asterOpen {
+		return
+	}
+	p := paletteFor(c)
+	_, winH := c.Size()
+	keyedDialog(c, "dlg-asterlink-install", &a.download.asterOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(p.dialogScrim).Transition(transDialogScrim)
+		panel.Width(540).MaxWidth(540).MaxHeight(max(float32(300), winH-32)).Padding(26).Gap(14).Radius(26).TextColor(p.text)
+		applyPane(panel, p, p.dialogMat)
+		applyDialogPanelPose(c, panel)
+		ui.Text(c, "需要安装文析助手").FontSize(dialogTitleFontSize).Bold()
+		dialogLead(c, "磁力链接和网盘分享链接不能由幕光匣直接下载，需要交给文析助手处理。")
+		dialogLead(c, "当前没有检测到文析助手。请先点击「下载文析助手」下载并安装 Windows x64 安装包；安装完成后回到这里，再点「再次交给文析助手」，就会带着刚才粘贴的链接打开它。")
+		if link := a.download.asterLink; link != "" {
+			ui.Text(c, "已保留链接："+link).FontSize(12).TextColor(p.textFaint).SingleLine().Tooltip(link)
+		}
+		if a.download.asterMsg != "" {
+			ui.Text(c, a.download.asterMsg).FontSize(12.5).TextColor(p.warning).SingleLine()
+		}
+		ui.Text(c, "文析助手是第三方开源软件（GitHub：z7786/wenxi），这里只提供它的官方安装包下载链接。").
+			FontSize(11.5).TextColor(p.textFaint)
+		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			if glassButton(c, "取消").Clicked() {
+				a.download.asterOpen = false
+				a.download.asterMsg = ""
+			}
+			ui.Box(c).Grow(1).PassThrough()
+			if glassButton(c, "下载文析助手").Tooltip("下载文析助手 Windows x64 安装包，下载后运行安装").Clicked() {
+				c.OpenURL(asterLinkSetupURL)
+			}
+			if primaryButton(c, "再次交给文析助手").Clicked() {
+				a.retryAsterLinkHandoff()
+			}
+		})
+	})
 }
 
 func (a *app) downloadRow(c *ui.Context, p appPalette, task *downloadTask) {

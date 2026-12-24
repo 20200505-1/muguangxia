@@ -48,7 +48,7 @@ func asterLinkExe() (string, error) {
 	if exe, err := exec.LookPath("asterlink.exe"); err == nil {
 		return exe, nil
 	}
-	return "", errors.New("没有找到文析助手：请先安装（它会注册 wenxi:// 协议）")
+	return "", errAsterLinkNotInstalled
 }
 
 // commandExe returns the quoted program of a registered shell command, as

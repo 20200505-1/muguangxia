@@ -20,24 +20,24 @@ var (
 const failureCopyResetDelay = 2200 * time.Millisecond
 
 var (
-	failureCoralBg       = ui.RGB(255, 134, 105)
-	failureCoralHover    = ui.RGB(255, 148, 122)
-	failureCoralDisabled = ui.RGBA(255, 134, 105, 0.55)
-	failureCoralInk      = ui.RGB(41, 20, 14)
-	failureCoralBorder   = ui.RGBA(255, 170, 141, 0.45)
+	failureCoralBg       = ui.RGB(100, 210, 255)
+	failureCoralHover    = ui.RGB(139, 220, 255)
+	failureCoralDisabled = ui.RGBA(100, 210, 255, 0.55)
+	failureCoralInk      = ui.RGB(8, 16, 24)
+	failureCoralBorder   = ui.RGBA(100, 210, 255, 0.55)
 
 	failureSecondaryBg     = ui.RGBA(255, 255, 255, 0.055)
 	failureSecondaryHover  = ui.RGBA(255, 255, 255, 0.12)
 	failureSecondaryBorder = ui.RGBA(255, 255, 255, 0.14)
 	failureSecondaryText   = ui.RGB(231, 231, 236)
 
-	failureSignIconColor = ui.RGB(255, 161, 138)
-	failureSignBorder    = ui.RGBA(255, 146, 115, 0.24)
+	failureSignIconColor = ui.RGB(169, 230, 255)
+	failureSignBorder    = ui.RGBA(100, 210, 255, 0.24)
 	failureSignGrad      = ui.LinearGradient{
 		Angle: 145,
 		Stops: []ui.GradientStop{
-			{Color: ui.RGBA(255, 137, 97, 0.14), At: 0},
-			{Color: ui.RGBA(255, 121, 80, 0.05), At: 1},
+			{Color: ui.RGBA(100, 210, 255, 0.16), At: 0},
+			{Color: ui.RGBA(100, 210, 255, 0.05), At: 1},
 		},
 	}
 	failureCodeBg     = ui.RGBA(12, 13, 18, 0.56)
