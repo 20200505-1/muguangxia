@@ -12,12 +12,12 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"golang.org/x/net/html/charset"
 	"zhangping/internal/catalog"
 	"zhangping/internal/config"
 	"zhangping/internal/httpx"
 	"zhangping/internal/resolve"
 	"zhangping/internal/urljoin"
-	"golang.org/x/net/html/charset"
 )
 
 // WebSiteURL extracts a plaintext site root URL from a $$$-delimited or JSON ext

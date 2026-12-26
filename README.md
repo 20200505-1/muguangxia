@@ -10,7 +10,7 @@
 
 **幕光匣不内置任何片源、直播源、影视源，也不预置网站网址**：片源和网站全部由使用者自己配置。本项目主要供作者本人和身边朋友自用，按 MIT 许可开源，欢迎参考，但请自备合规的片源。
 
-当前版本：**0.1.3.1**
+当前版本：**0.1.4**
 
 ## 功能
 
@@ -70,10 +70,10 @@ go tool mygo build -platform windows/amd64 -skip-installer       # 仅构建
 `scripts\release-github.ps1` 会在本地构建、生成 `update.json`（版本号、更新说明、每个文件的 sha256 与大小），并提示把附件上传到对应 tag 的 Release：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.3.1 -NotesFile CHANGELOG.md
+powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.4 -NotesFile CHANGELOG.md
 ```
 
-需要上传的 Release 附件：`update.json`、`muguangxia.exe`（GitHub 附件名不支持中文，客户端的清单里用 `asset` 标明远端下载名，下载后保存为 `幕光匣.exe`）、`mpv-2.dll`（没变可以不带）、`THIRD_PARTY_NOTICES.txt`、`icon.png`，以及安装包 `muguangxia-setup-<版本>-amd64.exe`。从旧版 0.1.3 自动升级的过渡版本发布时，脚本加 `-BridgeExeName Zhangping.exe`，让旧客户端能先下到新版二进制，再由新版自己迁移成 `幕光匣.exe`。客户端的更新地址由 `cmd/zhangping/about.go` 里的 `githubRepo` 决定。安装包与构建输出不会打包 `resources` 下的任何用户数据、直播源、影视源或网址。
+需要上传的 Release 附件：`update.json`、`muguangxia.exe`（GitHub 附件名不支持中文，客户端的清单里用 `asset` 标明远端下载名，下载后保存为 `幕光匣.exe`）、`mpv-2.dll`（没变可以不带）、`THIRD_PARTY_NOTICES.txt`、`icon.png`，以及安装包 `muguangxia-setup-<版本>-amd64.exe`。从旧版 0.1.3 自动升级的过渡版本发布时，脚本加 `-BridgeExeName Zhangping.exe`，让旧客户端能先下到新版二进制，再由新版自己迁移成 `幕光匣.exe`。客户端的更新地址由 `cmd/muguangxia/about.go` 里的 `githubRepo` 决定。安装包与构建输出不会打包 `resources` 下的任何用户数据、直播源、影视源或网址。
 
 ## 引用与许可
 

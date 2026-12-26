@@ -1,9 +1,9 @@
 {
   "name": "幕光匣",
   "slug": "muguangxia",
-  "identifier": "com.zhangping.desktop",
-  "version": "0.1.3.1",
-  "main": "./cmd/zhangping",
+  "identifier": "com.muguangxia.desktop",
+  "version": "0.1.4",
+  "main": "./cmd/muguangxia",
   "icon": "icon.png",
   "resourcesExclude": [
     "**"

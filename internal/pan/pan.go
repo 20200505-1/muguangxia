@@ -29,6 +29,7 @@ const (
 	ProviderTianYi  Provider = "tianyi"
 	ProviderThunder Provider = "thunder"
 	ProviderBaidu   Provider = "baidu"
+	ProviderPikPak  Provider = "pikpak"
 )
 
 // Label returns the human-readable Chinese display name of a provider.
@@ -48,6 +49,8 @@ func (p Provider) Label() string {
 		return "迅雷云盘"
 	case ProviderBaidu:
 		return "百度网盘"
+	case ProviderPikPak:
+		return "PikPak"
 	default:
 		return string(p)
 	}
@@ -55,7 +58,7 @@ func (p Provider) Label() string {
 
 // Supported reports whether this build has a native resolver for the provider.
 func (p Provider) Supported() bool {
-	return p == ProviderQuark || p == ProviderUC || p == ProviderAli || p == ProviderBaidu
+	return p == ProviderQuark || p == ProviderUC || p == ProviderAli || p == ProviderBaidu || p == Provider115 || p == ProviderPikPak
 }
 
 // LoginURL returns the official web login page for provider.
@@ -71,6 +74,8 @@ func (p Provider) LoginURL() string {
 		return "https://pan.baidu.com/"
 	case Provider115:
 		return "https://115.com/"
+	case ProviderPikPak:
+		return "https://mypikpak.com/"
 	case ProviderTianYi:
 		return "https://cloud.189.cn/"
 	default:
@@ -143,6 +148,15 @@ type Credentials struct {
 	AliDriveID       string `json:"ali_drive_id,omitempty"`
 	BaiduCookie      string `json:"baidu_cookie,omitempty"`
 	P115Cookie       string `json:"p115_cookie,omitempty"`
+	PikPakAccess     string `json:"pikpak_access_token,omitempty"`
+	PikPakRefresh    string `json:"pikpak_refresh_token,omitempty"`
+	PikPakUserID     string `json:"pikpak_user_id,omitempty"`
+	PikPakClientID   string `json:"pikpak_client_id,omitempty"`
+	PikPakExpiresAt  int64  `json:"pikpak_expires_at,omitempty"` // Unix milliseconds
+	UCTVDeviceID     string `json:"uc_tv_device_id,omitempty"`
+	UCTVAccessToken  string `json:"uc_tv_access_token,omitempty"`
+	UCTVRefreshToken string `json:"uc_tv_refresh_token,omitempty"`
+	UCTVExpiresAt    int64  `json:"uc_tv_expires_at,omitempty"`
 	TempDirName      string `json:"temp_dir_name,omitempty"`
 	PreferredQuality string `json:"preferred_quality,omitempty"` // auto, 4k, 2k, 1080p, original
 }
@@ -182,6 +196,8 @@ func (c Credentials) Cookie(p Provider) string {
 		return sanitizeCookie(c.BaiduCookie)
 	case Provider115:
 		return sanitizeCookie(c.P115Cookie)
+	case ProviderPikPak:
+		return strings.TrimSpace(c.PikPakAccess)
 	default:
 		return ""
 	}
@@ -194,6 +210,10 @@ func (c *Credentials) Clear(p Provider) {
 		c.QuarkCookie = ""
 	case ProviderUC:
 		c.UCCookie = ""
+		c.UCTVDeviceID = ""
+		c.UCTVAccessToken = ""
+		c.UCTVRefreshToken = ""
+		c.UCTVExpiresAt = 0
 	case ProviderAli:
 		c.AliToken = ""
 		c.AliAccessToken = ""
@@ -202,12 +222,28 @@ func (c *Credentials) Clear(p Provider) {
 		c.BaiduCookie = ""
 	case Provider115:
 		c.P115Cookie = ""
+	case ProviderPikPak:
+		c.PikPakAccess = ""
+		c.PikPakRefresh = ""
+		c.PikPakUserID = ""
+		c.PikPakClientID = ""
+		c.PikPakExpiresAt = 0
 	}
 }
 
 // Has reports whether a non-empty credential is configured for provider.
 func (c Credentials) Has(p Provider) bool {
+	if p == ProviderPikPak {
+		return strings.TrimSpace(c.PikPakAccess) != "" || strings.TrimSpace(c.PikPakRefresh) != ""
+	}
 	return c.Cookie(p) != ""
+}
+
+// UCTVAuthorized reports whether the UC account has a usable TV playback grant.
+func (c Credentials) UCTVAuthorized() bool {
+	return strings.TrimSpace(c.UCCookie) != "" &&
+		ucTVValidDevice(c.UCTVDeviceID) &&
+		(ucTVValidSecret(c.UCTVAccessToken) || ucTVValidSecret(c.UCTVRefreshToken))
 }
 
 // Masked returns a safe display summary without exposing secret contents.
@@ -226,9 +262,31 @@ func sanitizeCookie(raw string) string {
 }
 
 var (
-	defaultCredsMu sync.RWMutex
-	defaultCreds   Credentials
+	defaultCredsMu      sync.RWMutex
+	defaultCreds        Credentials
+	defaultCredsChanged func(Credentials)
 )
+
+// SetDefaultCredentialsChanged registers a callback invoked after a provider
+// rotates tokens in the process-wide credentials (for example a PikPak access
+// token refresh), so the desktop layer can persist the new tokens locally.
+func SetDefaultCredentialsChanged(fn func(Credentials)) {
+	defaultCredsMu.Lock()
+	defaultCredsChanged = fn
+	defaultCredsMu.Unlock()
+}
+
+func updateDefaultCredentials(change func(*Credentials)) Credentials {
+	defaultCredsMu.Lock()
+	change(&defaultCreds)
+	snap := defaultCreds
+	hook := defaultCredsChanged
+	defaultCredsMu.Unlock()
+	if hook != nil {
+		hook(snap)
+	}
+	return snap
+}
 
 // DefaultCredentials returns the process-wide user credentials loaded on startup.
 func DefaultCredentials() Credentials {
@@ -269,6 +327,13 @@ func SaveCredentials(filePath string, c Credentials) error {
 	c.AliDriveID = strings.TrimSpace(c.AliDriveID)
 	c.BaiduCookie = sanitizeCookie(c.BaiduCookie)
 	c.P115Cookie = sanitizeCookie(c.P115Cookie)
+	c.PikPakAccess = strings.TrimSpace(c.PikPakAccess)
+	c.PikPakRefresh = strings.TrimSpace(c.PikPakRefresh)
+	c.PikPakUserID = strings.TrimSpace(c.PikPakUserID)
+	c.PikPakClientID = strings.TrimSpace(c.PikPakClientID)
+	c.UCTVDeviceID = strings.TrimSpace(c.UCTVDeviceID)
+	c.UCTVAccessToken = strings.TrimSpace(c.UCTVAccessToken)
+	c.UCTVRefreshToken = strings.TrimSpace(c.UCTVRefreshToken)
 	c.TempDirName = strings.TrimSpace(c.TempDirName)
 	c.PreferredQuality = c.EffectiveQuality()
 
@@ -317,6 +382,11 @@ type FileItem struct {
 	ShareFidToken string
 	Name          string
 	Size          int64
+	// RelDir is the folder path inside the share (without leading slash) for
+	// providers that scan nested folders, so downloads can keep their layout.
+	RelDir   string
+	MimeType string
+	FileExt  string
 }
 
 // EncodeEpisodeID encodes a FileItem into a self-contained episode ID without secrets.
@@ -335,6 +405,9 @@ func EncodeEpisodeID(item FileItem) string {
 	}
 	if item.Size > 0 {
 		q.Set("size", strconv.FormatInt(item.Size, 10))
+	}
+	if item.RelDir != "" {
+		q.Set("rel", item.RelDir)
 	}
 	return "pan://" + string(item.Provider) + "?" + q.Encode()
 }
@@ -360,11 +433,12 @@ func DecodeEpisodeID(raw string) (FileItem, bool) {
 		ShareFidToken: q.Get("tok"),
 		Name:          q.Get("name"),
 		Size:          size,
+		RelDir:        q.Get("rel"),
 	}, true
 }
 
 var (
-	shareURLPattern = regexp.MustCompile(`(?i)(?:push://|push:)?(https?://(?:pan\.quark\.cn/s/[A-Za-z0-9_-]+|drive\.uc\.cn/s/[A-Za-z0-9_-]+|(?:www\.)?(?:alipan|aliyundrive)\.com/s/[A-Za-z0-9_-]+|(?:115|115cdn|anxia)\.com/s/[A-Za-z0-9_-]+|cloud\.189\.cn/(?:t/[A-Za-z0-9_-]+|web/share\?code=[A-Za-z0-9_-]+)|pan\.xunlei\.com/s/[A-Za-z0-9_-]+|pan\.baidu\.com/(?:s/[A-Za-z0-9_-]+|share/init\?[^\s"'<>]*surl=[A-Za-z0-9_-]+))[^\s"'<>]*)`)
+	shareURLPattern = regexp.MustCompile(`(?i)(?:push://|push:)?(https?://(?:pan\.quark\.cn/s/[A-Za-z0-9_-]+|drive\.uc\.cn/s/[A-Za-z0-9_-]+|(?:www\.)?(?:alipan|aliyundrive)\.com/s/[A-Za-z0-9_-]+|(?:115|115cdn|anxia)\.com/s/[A-Za-z0-9_-]+|cloud\.189\.cn/(?:t/[A-Za-z0-9_-]+|web/share\?code=[A-Za-z0-9_-]+)|pan\.xunlei\.com/s/[A-Za-z0-9_-]+|(?:www\.)?mypikpak\.(?:com|net)/s/[A-Za-z0-9_-]+|pan\.baidu\.com/(?:s/[A-Za-z0-9_-]+|share/init\?[^\s"'<>]*surl=[A-Za-z0-9_-]+))[^\s"'<>]*)`)
 	passcodePattern = regexp.MustCompile(`(?i)(?:提取码|密码|访问码|pwd|code)\s*[:：=]?\s*([A-Za-z0-9]{4,8})`)
 )
 
@@ -414,6 +488,9 @@ func ParseShareURL(raw string) (ShareRef, bool) {
 	case "pan.xunlei.com":
 		provider = ProviderThunder
 		shareID = shareIDFromPath(u.Path, "/s/")
+	case "mypikpak.com", "www.mypikpak.com", "mypikpak.net", "www.mypikpak.net":
+		provider = ProviderPikPak
+		shareID = shareIDFromPath(u.Path, "/s/")
 	case "pan.baidu.com":
 		provider = ProviderBaidu
 		shareID = shareIDFromPath(u.Path, "/s/")
@@ -435,6 +512,9 @@ func ParseShareURL(raw string) (ShareRef, bool) {
 	pwd := strings.TrimSpace(u.Query().Get("pwd"))
 	if pwd == "" {
 		pwd = strings.TrimSpace(u.Query().Get("password"))
+	}
+	if pwd == "" {
+		pwd = strings.TrimSpace(u.Query().Get("pass_code"))
 	}
 	if pwd == "" {
 		// Match passcode annotations only outside the URL itself so query keys

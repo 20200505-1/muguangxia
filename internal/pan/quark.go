@@ -20,13 +20,14 @@ import (
 )
 
 const (
-	quarkBaseURL = "https://drive-pc.quark.cn/1/clouddrive"
-	quarkReferer = "https://pan.quark.cn/"
-	quarkUA      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) quark-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch"
+	quarkBaseURL   = "https://drive-pc.quark.cn/1/clouddrive"
+	quarkSocialURL = "https://drive-social-api.quark.cn/1/clouddrive"
+	quarkReferer   = "https://pan.quark.cn/"
+	quarkUA        = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 quark-cloud-drive/2.5.20"
 
 	ucBaseURL = "https://pc-api.uc.cn/1/clouddrive"
 	ucReferer = "https://drive.uc.cn/"
-	ucUA      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) uc-cloud-drive/2.5.20 Chrome/100.0.4896.160 Electron/18.3.5.4-b478491100 Safari/537.36 Channel/pckk_other_ch"
+	ucUA      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
 	maxShareDepth = 4
 	maxShareDirs  = 20
@@ -39,6 +40,7 @@ const (
 type ClientOptions struct {
 	Provider    Provider
 	BaseURL     string
+	SocialBase  string
 	Referer     string
 	UserAgent   string
 	Product     string
@@ -49,6 +51,7 @@ type ClientOptions struct {
 type quarkClient struct {
 	provider   Provider
 	baseURL    string
+	socialBase string
 	referer    string
 	ua         string
 	product    string
@@ -96,6 +99,18 @@ func NewQuarkClient(opt ClientOptions) *quarkClient {
 	if opt.BaseURL != "" {
 		base = strings.TrimRight(opt.BaseURL, "/")
 	}
+	social := ""
+	if p == ProviderQuark {
+		social = quarkSocialURL
+		if opt.BaseURL != "" {
+			// Tests point BaseURL at a local server; keep the fast-transfer
+			// protocol on that server unless SocialBase is set explicitly.
+			social = base
+		}
+	}
+	if opt.SocialBase != "" {
+		social = strings.TrimRight(opt.SocialBase, "/")
+	}
 	if opt.Referer != "" {
 		ref = opt.Referer
 	}
@@ -117,6 +132,7 @@ func NewQuarkClient(opt ClientOptions) *quarkClient {
 	return &quarkClient{
 		provider:    p,
 		baseURL:     base,
+		socialBase:  social,
 		referer:     ref,
 		ua:          ua,
 		product:     prod,
@@ -453,6 +469,72 @@ func (c *quarkClient) listTempFiles(ctx context.Context, dirFid string) ([]quark
 	return listing.List, nil
 }
 
+func (c *quarkClient) createSubFolder(ctx context.Context, parentFid, name string) (string, error) {
+	var created struct {
+		Fid string `json:"fid"`
+	}
+	payload := map[string]any{
+		"pdir_fid":      parentFid,
+		"file_name":     name,
+		"dir_path":      "",
+		"dir_init_lock": false,
+	}
+	if _, err := c.doJSON(ctx, http.MethodPost, "/file", payload, true, &created); err != nil {
+		return "", err
+	}
+	if created.Fid == "" {
+		return "", fmt.Errorf("创建%s临时目录未返回目录 ID", c.provider.Label())
+	}
+	return created.Fid, nil
+}
+
+// createTaskTempDir creates a task-isolated subfolder under 幕光匣's temporary
+// root so cleanup never touches another download's transferred file.
+func (c *quarkClient) createTaskTempDir(ctx context.Context) (string, error) {
+	baseFid, _, err := c.ensureTempDir(ctx)
+	if err != nil {
+		return "", err
+	}
+	randPart := strings.ReplaceAll(newUUIDv4(), "-", "")
+	if len(randPart) > 8 {
+		randPart = randPart[:8]
+	}
+	name := fmt.Sprintf("dl_%d_%s", time.Now().UnixMilli(), randPart)
+	return c.createSubFolder(ctx, baseFid, name)
+}
+
+func (c *quarkClient) saveShareFileToDir(ctx context.Context, item FileItem, tempDirFid string) (string, error) {
+	stoken, err := c.shareToken(ctx, item.ShareID, item.Passcode)
+	if err != nil {
+		return "", err
+	}
+	payload := map[string]any{
+		"fid_list":       []string{item.FileID},
+		"fid_token_list": []string{item.ShareFidToken},
+		"to_pdir_fid":    tempDirFid,
+		"pwd_id":         item.ShareID,
+		"stoken":         stoken,
+		"pdir_fid":       "0",
+		"scene":          "link",
+	}
+	var saveResp struct {
+		TaskID string `json:"task_id"`
+		SaveAs struct {
+			SaveAsTopFids []string `json:"save_as_top_fids"`
+		} `json:"save_as"`
+	}
+	if _, err := c.doJSON(ctx, http.MethodPost, "/share/sharepage/save", payload, true, &saveResp); err != nil {
+		return "", err
+	}
+	if len(saveResp.SaveAs.SaveAsTopFids) > 0 && saveResp.SaveAs.SaveAsTopFids[0] != "" {
+		return saveResp.SaveAs.SaveAsTopFids[0], nil
+	}
+	if saveResp.TaskID != "" {
+		return c.waitSaveTask(ctx, saveResp.TaskID)
+	}
+	return "", fmt.Errorf("转存%s文件未返回新文件 ID", c.provider.Label())
+}
+
 func (c *quarkClient) saveShareFile(ctx context.Context, item FileItem) (string, error) {
 	tempDirFid, createdNew, err := c.ensureTempDir(ctx)
 	if err != nil {
@@ -479,39 +561,7 @@ func (c *quarkClient) saveShareFile(ctx context.Context, item FileItem) (string,
 		}
 	}
 
-	stoken, err := c.shareToken(ctx, item.ShareID, item.Passcode)
-	if err != nil {
-		return "", err
-	}
-	payload := map[string]any{
-		"fid_list":       []string{item.FileID},
-		"fid_token_list": []string{item.ShareFidToken},
-		"to_pdir_fid":    tempDirFid,
-		"pwd_id":         item.ShareID,
-		"stoken":         stoken,
-		"pdir_fid":       "0",
-		"scene":          "link",
-	}
-	attemptSave := func() (string, error) {
-		var saveResp struct {
-			TaskID string `json:"task_id"`
-			SaveAs struct {
-				SaveAsTopFids []string `json:"save_as_top_fids"`
-			} `json:"save_as"`
-		}
-		if _, err := c.doJSON(ctx, http.MethodPost, "/share/sharepage/save", payload, true, &saveResp); err != nil {
-			return "", err
-		}
-		if len(saveResp.SaveAs.SaveAsTopFids) > 0 {
-			return saveResp.SaveAs.SaveAsTopFids[0], nil
-		}
-		if saveResp.TaskID != "" {
-			return c.waitSaveTask(ctx, saveResp.TaskID)
-		}
-		return "", fmt.Errorf("转存%s文件未返回新文件 ID", c.provider.Label())
-	}
-
-	savedFid, err := attemptSave()
+	savedFid, err := c.saveShareFileToDir(ctx, item, tempDirFid)
 	if err != nil && isCapacityLimitErr(err) {
 		// Re-check and purge any remaining temp files (and give Quark quota
 		// accounting a brief moment to catch up after deletion) before failing.
@@ -523,16 +573,13 @@ func (c *quarkClient) saveShareFile(ctx context.Context, item FileItem) (string,
 			return "", ctx.Err()
 		case <-time.After(500 * time.Millisecond):
 		}
-		savedFid, err = attemptSave()
+		savedFid, err = c.saveShareFileToDir(ctx, item, tempDirFid)
 	}
 	if err != nil {
 		if isCapacityLimitErr(err) {
 			return "", formatCapacityLimitErr(c.provider, item.Size)
 		}
 		return "", fmt.Errorf("转存%s文件失败：%w", c.provider.Label(), err)
-	}
-	if savedFid == "" {
-		return "", fmt.Errorf("转存%s文件未返回新文件 ID", c.provider.Label())
 	}
 	return savedFid, nil
 }
@@ -794,51 +841,100 @@ func (c *quarkClient) ResolveSavedFile(ctx context.Context, fid, filename string
 		"Cookie":     baseCookie,
 	}
 
+	// UC prefers its separate TV authorization streaming endpoint (the route
+	// Wenxi uses): it returns the highest available quality up to 4K and the
+	// signed media URL authorizes itself (no web cookies or TV token sent to
+	// the CDN). Fall back to the web download/play endpoints when the TV grant
+	// is missing/expired or reports no playable quality.
+	if c.provider == ProviderUC && c.credsFn().UCTVAuthorized() {
+		if tvStreams, tvErr := c.uctvStreams(ctx, fid, filename); tvErr == nil && len(tvStreams) > 0 {
+			return catalog.Playback{
+				URL:      tvStreams[0].URL,
+				Headers:  maps.Clone(tvStreams[0].Headers),
+				Filename: filename,
+				Streams:  tvStreams,
+			}, nil
+		}
+	}
+
 	var streams []catalog.Stream
+
+	buildOriginal := func(dlURL, dlName string, dlSize int64, hdr map[string]string) *catalog.Stream {
+		dlURL = strings.TrimSpace(dlURL)
+		if dlURL == "" {
+			return nil
+		}
+		if strings.TrimSpace(filename) == "" {
+			filename = dlName
+		}
+		if size == 0 {
+			size = dlSize
+		}
+		native := IsNativePlayableFilename(filename)
+		return &catalog.Stream{
+			Label:          "原画 " + ContainerLabel(filename),
+			Quality:        "original",
+			URL:            dlURL,
+			Headers:        hdr,
+			Filename:       filename,
+			NativePlayable: native,
+			IsOriginal:     true,
+			Size:           size,
+		}
+	}
 
 	// 1. Always fetch the original file direct URL first: cloud-drive playback
 	// is for watching the original file (4K HDR, original audio & subtitles).
-	var dlResp []struct {
-		DownloadURL string `json:"download_url"`
-		FileName    string `json:"file_name"`
-		Size        int64  `json:"size"`
-	}
+	// Quark prefers the PC fast-transfer (快传) message + token route used by
+	// Wenxi, which yields the original file URL without the play/transcode API.
 	var dlErr error
 	var originalStream *catalog.Stream
-	if cookies, err := c.doJSON(ctx, http.MethodPost, "/file/download", map[string]any{"fids": []string{fid}}, true, &dlResp); err == nil && len(dlResp) > 0 {
-		dl := dlResp[0]
-		if dlURL := strings.TrimSpace(dl.DownloadURL); dlURL != "" {
-			if filename == "" {
-				filename = dl.FileName
+	if c.provider == ProviderQuark {
+		fastURL, fastHeaders, fastErr := c.resolveQuarkFastPlayback(ctx, fid, filename)
+		if fastErr == nil {
+			if stream := buildOriginal(fastURL, "", 0, maps.Clone(fastHeaders)); stream != nil {
+				originalStream = stream
+				if stream.NativePlayable {
+					return catalog.Playback{
+						URL:      stream.URL,
+						Headers:  maps.Clone(stream.Headers),
+						Filename: stream.Filename,
+						Streams:  []catalog.Stream{*stream},
+					}, nil
+				}
 			}
-			if size == 0 {
-				size = dl.Size
+		} else {
+			var authErr *AuthRequiredError
+			if errors.As(fastErr, &authErr) {
+				return catalog.Playback{}, fastErr
 			}
+			dlErr = fastErr
+		}
+	}
+	if originalStream == nil {
+		var dlResp []struct {
+			DownloadURL string `json:"download_url"`
+			FileName    string `json:"file_name"`
+			Size        int64  `json:"size"`
+		}
+		if cookies, err := c.doJSON(ctx, http.MethodPost, "/file/download", map[string]any{"fids": []string{fid}}, true, &dlResp); err == nil && len(dlResp) > 0 {
+			dl := dlResp[0]
 			hdr := maps.Clone(baseHeaders)
 			hdr["Cookie"] = mergeCookies(baseCookie, cookies)
-			native := IsNativePlayableFilename(filename)
-			stream := catalog.Stream{
-				Label:          "原画 " + ContainerLabel(filename),
-				Quality:        "original",
-				URL:            dlURL,
-				Headers:        hdr,
-				Filename:       filename,
-				NativePlayable: native,
-				IsOriginal:     true,
-				Size:           size,
+			if stream := buildOriginal(dl.DownloadURL, dl.FileName, dl.Size, hdr); stream != nil {
+				originalStream = stream
+				if stream.NativePlayable {
+					return catalog.Playback{
+						URL:      stream.URL,
+						Headers:  maps.Clone(stream.Headers),
+						Filename: stream.Filename,
+						Streams:  []catalog.Stream{*stream},
+					}, nil
+				}
 			}
-			originalStream = &stream
-			if native {
-				return catalog.Playback{
-					URL:      stream.URL,
-					Headers:  maps.Clone(stream.Headers),
-					Filename: stream.Filename,
-					Streams:  []catalog.Stream{stream},
-				}, nil
-			}
+		} else if err != nil {
+			dlErr = errors.Join(dlErr, err)
 		}
-	} else {
-		dlErr = err
 	}
 
 	// 2. Fallback only when the original URL failed or the current OS backend

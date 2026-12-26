@@ -6,6 +6,7 @@ require (
 	github.com/PuerkitoBio/goquery v1.10.3
 	github.com/anacrolix/torrent v1.64.0
 	github.com/arixbit/mygo-player v0.6.2
+	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
 	github.com/egoist/mygo v0.11.1
 	github.com/hirochachacha/go-smb2/v2 v2.0.0-20261011164520-7f69f6587832
 	github.com/klauspost/compress v1.18.6

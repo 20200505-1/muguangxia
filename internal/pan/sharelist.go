@@ -135,6 +135,8 @@ func providerFromSiteAPI(api string) Provider {
 		return ProviderBaidu
 	case strings.Contains(lower, "thunder"):
 		return ProviderThunder
+	case strings.Contains(lower, "pikpak"):
+		return ProviderPikPak
 	default:
 		return ""
 	}
@@ -174,6 +176,8 @@ func shareRefFromBareID(token string, provider Provider) (ShareRef, bool) {
 		base = "https://pan.baidu.com/s/" + idPart
 	case ProviderThunder:
 		base = "https://pan.xunlei.com/s/" + idPart
+	case ProviderPikPak:
+		base = "https://mypikpak.com/s/" + idPart
 	default:
 		return ShareRef{}, false
 	}

@@ -3,7 +3,6 @@ package pan
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -23,7 +22,7 @@ import (
 
 const (
 	baiduWebBase    = "https://pan.baidu.com"
-	baiduPCSBase    = "https://pcs.baidu.com"
+	baiduPCSBase    = "https://d.pcs.baidu.com"
 	baiduReferer    = "https://pan.baidu.com/"
 	baiduWebUA      = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 	baiduLocateUA   = "netdisk;P2SP;3.0.10.22;netdisk;11.12.3;PC;PC-Windows"
@@ -33,19 +32,23 @@ const (
 )
 
 // BaiduClientOptions configures a Baidu Netdisk (百度网盘) client. Tests supply
-// WebBase and PCSBase pointing at a local httptest.Server.
+// WebBase, PCSBase and PassportBase pointing at a local httptest.Server.
 type BaiduClientOptions struct {
-	WebBase     string
-	PCSBase     string
-	HTTPClient  *http.Client
-	Credentials *Credentials
+	WebBase      string
+	PCSBase      string
+	PassportBase string
+	UserBase     string
+	HTTPClient   *http.Client
+	Credentials  *Credentials
 }
 
 type baiduClient struct {
-	webBase    string
-	pcsBase    string
-	httpClient *http.Client
-	credsFn    func() Credentials
+	webBase      string
+	pcsBase      string
+	passportBase string
+	userBase     string
+	httpClient   *http.Client
+	credsFn      func() Credentials
 
 	mu           sync.Mutex
 	bdstokenKey  string
@@ -82,6 +85,18 @@ func NewBaiduClient(opt BaiduClientOptions) *baiduClient {
 	if opt.PCSBase != "" {
 		pcsBase = strings.TrimRight(opt.PCSBase, "/")
 	}
+	passportBase := baiduPassportBase
+	if opt.PassportBase != "" {
+		passportBase = strings.TrimRight(opt.PassportBase, "/")
+	}
+	userBase := "https://mbd.baidu.com"
+	if opt.WebBase != "" {
+		// Local test servers reuse WebBase so no live mbd.baidu.com is hit.
+		userBase = webBase
+	}
+	if opt.UserBase != "" {
+		userBase = strings.TrimRight(opt.UserBase, "/")
+	}
 	hc := opt.HTTPClient
 	if hc == nil {
 		hc = httpx.NewClient(20 * time.Second)
@@ -92,11 +107,13 @@ func NewBaiduClient(opt BaiduClientOptions) *baiduClient {
 		credsFn = func() Credentials { return fixed }
 	}
 	return &baiduClient{
-		webBase:     webBase,
-		pcsBase:     pcsBase,
-		httpClient:  hc,
-		credsFn:     credsFn,
-		randskCache: map[string]cachedStoken{},
+		webBase:      webBase,
+		pcsBase:      pcsBase,
+		passportBase: passportBase,
+		userBase:     userBase,
+		httpClient:   hc,
+		credsFn:      credsFn,
+		randskCache:  map[string]cachedStoken{},
 	}
 }
 
@@ -533,6 +550,31 @@ func (c *baiduClient) tempDirPath() string {
 	return "/" + name
 }
 
+func (c *baiduClient) createDir(ctx context.Context, dirPath, bdstoken string) error {
+	endpoint := fmt.Sprintf("%s/api/create?a=commit&%s&bdstoken=%s", c.webBase, baiduCommonArgs, url.QueryEscape(bdstoken))
+	form := url.Values{
+		"path":       {dirPath},
+		"isdir":      {"1"},
+		"block_list": {"[]"},
+		"rtype":      {"0"},
+	}
+	raw, _, _, err := c.doReq(ctx, http.MethodPost, endpoint, form, baiduReferer, baiduWebUA, "", true)
+	if err != nil {
+		return err
+	}
+	var resp struct {
+		Errno int `json:"errno"`
+	}
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return fmt.Errorf("创建百度网盘临时目录失败：%w", err)
+	}
+	// errno -8 means directory already exists.
+	if resp.Errno != 0 && resp.Errno != -8 {
+		return baiduShareErrno(resp.Errno, "")
+	}
+	return nil
+}
+
 func (c *baiduClient) ensureTempDir(ctx context.Context, bdstoken string) (string, error) {
 	cookie, err := c.cookie()
 	if err != nil {
@@ -547,32 +589,41 @@ func (c *baiduClient) ensureTempDir(ctx context.Context, bdstoken string) (strin
 	}
 	c.mu.Unlock()
 
-	endpoint := fmt.Sprintf("%s/api/create?a=commit&%s&bdstoken=%s", c.webBase, baiduCommonArgs, url.QueryEscape(bdstoken))
-	form := url.Values{
-		"path":       {dirPath},
-		"isdir":      {"1"},
-		"block_list": {"[]"},
-		"rtype":      {"0"},
-	}
-	raw, _, _, err := c.doReq(ctx, http.MethodPost, endpoint, form, baiduReferer, baiduWebUA, "", true)
-	if err != nil {
+	if err := c.createDir(ctx, dirPath, bdstoken); err != nil {
 		return "", err
-	}
-	var resp struct {
-		Errno int `json:"errno"`
-	}
-	if err := json.Unmarshal(raw, &resp); err != nil {
-		return "", fmt.Errorf("创建百度网盘临时目录失败：%w", err)
-	}
-	// errno -8 means directory already exists.
-	if resp.Errno != 0 && resp.Errno != -8 {
-		return "", baiduShareErrno(resp.Errno, "")
 	}
 	c.mu.Lock()
 	c.tempDirKey = cacheKey
 	c.tempDirReady = true
 	c.mu.Unlock()
 	return dirPath, nil
+}
+
+// createTaskTempDir creates an isolated subdirectory under the temporary root
+// for one download task, so cleanup can delete only that task's transferred files.
+func (c *baiduClient) createTaskTempDir(ctx context.Context, bdstoken string) (string, error) {
+	base, err := c.ensureTempDir(ctx, bdstoken)
+	if err != nil {
+		return "", err
+	}
+	suffix := strings.ReplaceAll(newUUIDv4(), "-", "")
+	if len(suffix) > 8 {
+		suffix = suffix[:8]
+	}
+	dirPath := path.Join(base, fmt.Sprintf("dl_%d_%s", time.Now().UnixMilli(), suffix))
+	if err := c.createDir(ctx, dirPath, bdstoken); err != nil {
+		return "", err
+	}
+	return dirPath, nil
+}
+
+func (c *baiduClient) bestEffortDeletePaths(paths []string, bdstoken string) {
+	if len(paths) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = c.deletePaths(ctx, paths, bdstoken)
 }
 
 func (c *baiduClient) transferShareFile(ctx context.Context, item FileItem, bdstoken, tempDir string) (savedPath, savedFsID string, err error) {
@@ -884,10 +935,89 @@ func (c *baiduClient) filemetasDlink(ctx context.Context, savedPath, savedFsID s
 
 // ResolvePlayback transfers the shared file into the temp folder and returns its
 // original direct stream (no low-bitrate cloud transcoding).
+func (c *baiduClient) resolveTransferredPlayback(ctx context.Context, savedPath, savedFsID, itemName string, itemSize int64) (streamURL, streamUA, filename string, size int64, err error) {
+	filename = itemName
+	if filename == "" {
+		filename = path.Base(savedPath)
+	}
+	size = itemSize
+	streamURL, streamUA, err = c.resolveBaiduDownloadLink(ctx, savedPath, savedFsID)
+	if err != nil {
+		return "", "", filename, size, fmt.Errorf("未获取到百度网盘原画播放地址：%w", err)
+	}
+	return streamURL, streamUA, filename, size, nil
+}
+
+// ResolveDownload transfers the shared file into a task-isolated temporary
+// subdirectory, resolves its original link via the official-app protocol and
+// returns a cleanup callback that deletes only that temporary subdirectory.
+func (c *baiduClient) ResolveDownload(ctx context.Context, item FileItem) (DownloadSpec, error) {
+	if _, err := c.cookie(); err != nil {
+		return DownloadSpec{}, err
+	}
+	bdstoken, err := c.ensureBDSToken(ctx)
+	if err != nil {
+		return DownloadSpec{}, err
+	}
+	taskDir, err := c.createTaskTempDir(ctx, bdstoken)
+	if err != nil {
+		return DownloadSpec{}, err
+	}
+	savedPath, savedFsID, err := c.transferShareFile(ctx, item, bdstoken, taskDir)
+	if err != nil {
+		c.bestEffortDeletePaths([]string{taskDir}, bdstoken)
+		return DownloadSpec{}, err
+	}
+	streamURL, streamUA, filename, size, err := c.resolveTransferredPlayback(ctx, savedPath, savedFsID, item.Name, item.Size)
+	if err != nil {
+		c.bestEffortDeletePaths([]string{taskDir}, bdstoken)
+		return DownloadSpec{}, err
+	}
+	cookie, _ := c.cookie()
+	cleanup := func(cleanupCtx context.Context) error {
+		return c.deletePaths(cleanupCtx, []string{taskDir}, bdstoken)
+	}
+	return DownloadSpec{
+		URL:      streamURL,
+		Filename: filename,
+		Size:     size,
+		Headers: map[string]string{
+			"User-Agent": streamUA,
+			"Referer":    baiduReferer,
+			"Cookie":     cookie,
+		},
+		Cleanup: cleanup,
+	}, nil
+}
+
 func (c *baiduClient) ResolvePlayback(ctx context.Context, item FileItem) (catalog.Playback, error) {
 	cookie, err := c.cookie()
 	if err != nil {
 		return catalog.Playback{}, err
+	}
+	// Prefer Baidu's signed share DLNA dlink (the route Wenxi uses): it returns
+	// the original 4K file directly without saving a temporary copy into the
+	// user's drive. Fall back to temporary transfer + App link if it fails.
+	if dlink, headers, dlnaErr := c.resolveShareDLNASource(ctx, item); dlnaErr == nil {
+		filename := strings.TrimSpace(item.Name)
+		stream := catalog.Stream{
+			Label:          "原画 " + ContainerLabel(filename),
+			Quality:        "original",
+			URL:            dlink,
+			Headers:        headers,
+			Filename:       filename,
+			NativePlayable: IsNativePlayableFilename(filename),
+			IsOriginal:     true,
+			Size:           item.Size,
+		}
+		return catalog.Playback{
+			URL:      stream.URL,
+			Headers:  maps.Clone(headers),
+			Filename: stream.Filename,
+			Streams:  []catalog.Stream{stream},
+		}, nil
+	} else if _, needAuth := AuthRequiredProvider(dlnaErr); needAuth {
+		return catalog.Playback{}, dlnaErr
 	}
 	bdstoken, err := c.ensureBDSToken(ctx)
 	if err != nil {
@@ -902,36 +1032,9 @@ func (c *baiduClient) ResolvePlayback(ctx context.Context, item FileItem) (catal
 		return catalog.Playback{}, err
 	}
 
-	filename := item.Name
-	if filename == "" {
-		filename = path.Base(savedPath)
-	}
-	size := item.Size
-
-	var streamURL, streamUA string
-	var locateErr, metaErr error
-
-	if u, err := c.locateDownload(ctx, savedPath); err == nil && u != "" {
-		streamURL = u
-		streamUA = baiduLocateUA
-	} else {
-		locateErr = err
-		if dlink, metaName, metaSize, err2 := c.filemetasDlink(ctx, savedPath, savedFsID); err2 == nil && dlink != "" {
-			streamURL = dlink
-			streamUA = baiduDlinkUA
-			if filename == "" {
-				filename = metaName
-			}
-			if size == 0 {
-				size = metaSize
-			}
-		} else {
-			metaErr = err2
-		}
-	}
-
-	if streamURL == "" {
-		return catalog.Playback{}, fmt.Errorf("未获取到百度网盘原画播放地址：%w", errors.Join(locateErr, metaErr))
+	streamURL, streamUA, filename, size, err := c.resolveTransferredPlayback(ctx, savedPath, savedFsID, item.Name, item.Size)
+	if err != nil {
+		return catalog.Playback{}, err
 	}
 
 	headers := map[string]string{

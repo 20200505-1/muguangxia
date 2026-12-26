@@ -1,4 +1,4 @@
-﻿# 生成 GitHub Release 附件：update.json + 程序文件。
+# 生成 GitHub Release 附件：update.json + 程序文件。
 #
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File scripts\release-github.ps1 -Version 0.1.1 -NotesFile CHANGELOG.md
@@ -28,7 +28,7 @@ $buildOut = Join-Path $root 'build\windows-amd64'
 $tag = "v$($Version.TrimStart('v'))"
 
 if (-not $Repo) {
-    $about = Get-Content -LiteralPath (Join-Path $root 'cmd\zhangping\about.go') -Raw
+    $about = Get-Content -LiteralPath (Join-Path $root 'cmd\muguangxia\about.go') -Raw
     if ($about -match 'const githubRepo = "([^"]+)"') { $Repo = $Matches[1] }
     else { throw '找不到 githubRepo，请用 -Repo owner/name 指定仓库。' }
 }

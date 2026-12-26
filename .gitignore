@@ -52,3 +52,7 @@ resources/slow-sites.json
 /resources/downloads.json
 /resources/download-prefs.json
 /resources/mobile-progress.json
+
+# MyGo 构建/本地化临时文件
+/.mygo-files
+/resources/locale.tmp
