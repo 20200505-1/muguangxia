@@ -750,7 +750,7 @@ func (a *app) appendLibraryEvent(s *libraryScan, event library.Event, reserve in
 			case budgetCut || event.Err != nil && event.Duration >= slowSiteFail:
 				a.slowSites.mark(entryKey)
 			case event.Err != nil || result.Target.Page <= 1 && len(result.Page.Videos) == 0:
-				a.markSiteFailed(entryKey)
+				a.markSiteFailedWithReason(entryKey, siteHealthReasonHome)
 			case len(result.Page.Videos) > 0:
 				a.markSiteHealthy(entryKey)
 			}

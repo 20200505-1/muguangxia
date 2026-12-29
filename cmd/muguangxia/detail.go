@@ -51,9 +51,11 @@ type titlePage struct {
 	failed           map[string]string // source → why it could not be read
 	auto             bool              // open the first source that reads
 	searchFallback   bool              // a saved source may have disappeared
-	routeNote        string            // UI-thread note once a saved play had to change lines
-	routeExhausted   []string          // lines already rejected while resolving that play
-	pending          library.Item      // the source being read
+	routeNote        string          // UI-thread note once a saved play had to change lines
+	routeExhausted   []string        // lines already rejected while resolving that play
+	routeOriginLine    string          // initial line before saved play resolution switched
+	routeOriginEpisode catalog.Episode // initial episode before saved play resolution switched
+	pending          library.Item    // the source being read
 	item             library.Item      // the source on show
 	session          source.Session
 	detail           *catalog.Detail
@@ -129,6 +131,8 @@ func (a *app) clearTitle() {
 	a.resetFailureUI()
 	a.playbackWait = playbackWait{}
 	a.playbackStarted = false
+	a.midRecovery = midPlaybackRecovery{}
+	a.clearFailoverUndo()
 	a.stopRouteWalk()
 	a.sourceAttempt = sourcePlaybackAttempt{}
 }
@@ -185,10 +189,12 @@ func (a *app) candidates() []library.Item {
 		return out
 	}
 	memory := a.sourceMemory.entries[key]
+	now := time.Now()
 	type rankedCandidate struct {
 		item                library.Item
 		failed              bool
 		preferred           bool
+		playCooling         bool
 		quality             int
 		consecutiveFailures int
 		hasSuccess          bool
@@ -212,6 +218,7 @@ func (a *app) candidates() []library.Item {
 			item:                item,
 			failed:              len(t.failed) > 0 && t.failed[ik] != "",
 			preferred:           memory.Preferred.matches(item),
+			playCooling:         a.isSitePlayCooling(ek, now),
 			consecutiveFailures: rec.ConsecutiveFailures,
 			hasSuccess:          rec.Successes > 0,
 			startMS:             rec.StartMS,
@@ -235,6 +242,9 @@ func (a *app) candidates() []library.Item {
 		}
 		if x.preferred != y.preferred {
 			return x.preferred
+		}
+		if x.playCooling != y.playCooling {
+			return y.playCooling
 		}
 		if x.consecutiveFailures != y.consecutiveFailures {
 			return x.consecutiveFailures < y.consecutiveFailures
@@ -745,15 +755,23 @@ func (a *app) playEpisode(line string, episode catalog.Episode) {
 // playEpisodeAt plays one chosen line. A dead line stays on the failure card
 // so the viewer can retry or pick another line themselves.
 func (a *app) playEpisodeAt(line string, episode catalog.Episode, at time.Duration) {
+	a.cancelMidPlaybackPending()
+	a.clearFailoverUndo()
 	a.stopRouteWalk()
 	a.loadEpisode(line, episode, at, false)
 }
 
 // playEpisodeWalking plays an episode the viewer asked for without naming a
-// line: continue, the detail page's main button, and auto-next. A line that
-// never opens is replaced by the next match.
+// line: continue, the detail page's main button, prev/next buttons, and
+// auto-next. A line that never opens is replaced by the next match.
 func (a *app) playEpisodeWalking(line string, episode catalog.Episode, at time.Duration) {
-	a.beginRouteWalk()
+	a.cancelMidPlaybackPending()
+	a.clearFailoverUndo()
+	var origin failoverOrigin
+	if a.title != nil {
+		origin = failoverOrigin{title: a.title, item: a.title.item, line: line, episode: episode, at: at}
+	}
+	a.beginRouteWalkWithOrigin(origin)
 	a.loadEpisode(line, episode, at, false)
 }
 
@@ -787,6 +805,7 @@ func (a *app) loadEpisode(line string, episode catalog.Episode, at time.Duration
 		a.resetFailureUIForNewRequest()
 	}
 	a.playbackWait = playbackWait{}
+	a.syncMidRecoveryEpisode(episode)
 	a.beginSourceAttempt(t.item, line, episode.Name)
 	opening := a.beginEpisodeOpening("", line, episode.Name)
 	resolver := a.newResolver(entryParsers(t.item.Entry))
@@ -847,6 +866,8 @@ func (a *app) loadEpisode(line string, episode catalog.Episode, at time.Duration
 		a.failureUI.copied = false
 		a.failureUI.copyFailed = false
 		if provider, needAuth := pan.AuthRequiredProvider(err); needAuth {
+			a.cancelMidPlaybackPending()
+			a.clearFailoverUndo()
 			a.stopRouteWalk()
 			a.playFailure = &episodeFailure{
 				line:         line,
@@ -870,6 +891,15 @@ func (a *app) loadEpisode(line string, episode catalog.Episode, at time.Duration
 				a.resumeAfterPanLogin(line, episode, at)
 			})
 			return
+		}
+		if a.midRecovery.refreshing {
+			a.midRecovery.refreshing = false
+			a.notePlaybackFailureHealth(t.item, err)
+			if a.startMidPlaybackCountdown(line, episode, at, err, time.Time{}) {
+				return
+			}
+		} else {
+			a.recordWalkFailureHealth(t.item, err)
 		}
 		if a.hopOrFail(line, episode, at, err, formatFailureErrorMessage(label, err), hadFailure) {
 			return
@@ -960,11 +990,28 @@ func (a *app) startEpisodeInternal(play catalog.Playback, line string, episode c
 			cause = "无法打开播放地址"
 		}
 		openErr := errors.New(cause)
+		if a.midRecovery.refreshing {
+			a.midRecovery.refreshing = false
+			a.notePlaybackFailureHealth(t.item, openErr)
+			if a.startMidPlaybackCountdown(line, episode, at, openErr, time.Time{}) {
+				return nil
+			}
+		} else {
+			a.recordWalkFailureHealth(t.item, openErr)
+		}
 		a.hopOrFail(line, episode, at, openErr, openErr, retried)
 		return nil
 	}
 	opening := a.notePlayingEpisode(line, episode, at)
-	if wasReplacing && prevLine != "" && prevLine != line {
+	if a.routeWalk.on && a.routeWalk.hops > 0 {
+		multi := t.detail != nil && len(t.detail.Sources) > 1
+		if switched := formatRouteLabel(t.item.Entry, line, multi); switched != "" {
+			opening.autoFailover = true
+			opening.failoverLabel = "已自动换到 " + switched
+			opening.failoverOrigin = a.routeWalk.origin
+			opening.confirmation = opening.failoverLabel
+		}
+	} else if wasReplacing && prevLine != "" && prevLine != line {
 		opening.confirmation = "已切换：" + line
 	}
 	return opening
@@ -1020,6 +1067,7 @@ func (a *app) openEpisodeMedia(play catalog.Playback) bool {
 func (a *app) notePlayingEpisode(line string, episode catalog.Episode, at time.Duration) *episodeOpening {
 	t := a.title
 	a.playingSource, a.playingEpisode, a.resumeAt = line, episode.Name, at
+	a.syncMidRecoveryEpisode(episode)
 	opening := a.beginEpisodeOpening("", line, episode.Name)
 	opening.player = a.player
 	a.playbackStarted = false

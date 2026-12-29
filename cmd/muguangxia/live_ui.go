@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"zhangping/internal/config"
 	"zhangping/internal/iptv"
-	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -110,6 +110,8 @@ type liveBrowser struct {
 	playingChannel     int
 	playingStream      int
 	attempts           int
+	pageURL            string // original playlist address for resolved HTTP streams
+	canRefresh         bool
 	started            time.Time
 	// stalled 记「起播后一直转圈」的起点，超过 liveStallTimeout 就换线。
 	stalled       time.Time
@@ -687,9 +689,13 @@ func (a *app) startLiveChannel(index, streamIndex, attempts int) bool {
 		}
 		started := time.Now()
 		var opened bool
+		target, needsResolve, httpOK := liveHTTPTarget(stream.URL)
 		switch {
-		case err == nil && u.Host != "" && (scheme == "http" || scheme == "https"):
-			opened = a.playURL(stream.URL, stream.Headers)
+		case httpOK && needsResolve:
+			a.resolveLivePage(index, streamIndex, attempts, stream.URL, target, stream.Headers, wasLive, open, touched)
+			return true
+		case httpOK:
+			opened = a.playURL(target, stream.Headers)
 		case err == nil && u.Host != "" && (scheme == "rtsp" || scheme == "rtmp") && (mpvBackendSupported() || a.openMPV != nil):
 			opened = a.playDirectMPVURL(stream.URL, stream.Headers)
 		default:
@@ -706,17 +712,7 @@ func (a *app) startLiveChannel(index, streamIndex, attempts int) bool {
 			a.live.started, a.live.attempts = started, attempts
 		}
 		if opened {
-			if wasLive {
-				a.panelOpen, a.panelTouched = open, touched
-			}
-			a.playingLive = true
-			a.live.catchupProgram = nil
-			if a.player != nil {
-				a.player.SetRate(1)
-			}
-			a.recordLastLiveChannel(index, streamIndex)
-			a.ensureChannelDIYPEPG(channel)
-			a.syncNowPlaying()
+			a.finishLiveOpen(index, streamIndex, "", wasLive, open, touched)
 			return true
 		}
 		streamIndex = (streamIndex + 1) % len(channel.Streams)
@@ -890,9 +886,9 @@ const (
 	// List 的裁切边原来贴着第一列/第一行卡片（左侧内边距 0、顶部内边距 0），
 	// 一悬停卡片就往外长：最左一列的台标被切掉一截、标题贴上沿。跟海报
 	// 网格的 cardCellInset 同一个思路，把这圈余量让出来，卡片本身不再被裁。
-	liveCardInset float32 = 6
-	liveCardMinWidth = 200
-	liveCardColumn    = liveCardTitleSlot + liveCardEPGSlot + liveCardMetaSlot + 2*liveCardGap // 51
+	liveCardInset    float32 = 6
+	liveCardMinWidth         = 200
+	liveCardColumn           = liveCardTitleSlot + liveCardEPGSlot + liveCardMetaSlot + 2*liveCardGap // 51
 	// 台标槽做成横条：CCTV、卫视这类台标都是宽扁的横排图，
 	// 放在正方形槽里只占中间一细条，看着小又糊。76×44 能装下
 	// 常见的 2:1 ~ 6:1 台标，各卡片的占位也完全一致。
@@ -1145,7 +1141,7 @@ func (a *app) liveView(c *ui.Context) {
 			if start >= len(indices) {
 				return row
 			}
-key := [3]int{-1, -1, -1}
+			key := [3]int{-1, -1, -1}
 			for col := range key {
 				if pos := start + col; pos < len(indices) {
 					key[col] = indices[pos]
@@ -1441,10 +1437,20 @@ func (a *app) liveLineDead(streamURL string, now time.Time) bool {
 
 // advanceLive tries each alternative once when the player fails or never starts.
 func (a *app) advanceLive(p mediaPlayer) {
-	if !a.playingLive || a.live.catchupProgram != nil || p == nil || a.live.playingChannel < 0 || a.live.playingChannel >= len(a.live.channels) {
+	if !a.playingLive || a.live.catchupProgram != nil || p == nil || a.running(jobPlay) || a.live.playingChannel < 0 || a.live.playingChannel >= len(a.live.channels) {
 		return
 	}
 	now := time.Now()
+	// A webpage-live player that reached its end renews the original page once
+	// before giving up the line, without consuming a backup attempt.
+	if a.live.pageURL != "" && a.live.canRefresh && p.Err() == nil && p.Ended() {
+		a.live.canRefresh = false
+		index, line := a.live.playingChannel, a.live.playingStream
+		if a.liveResolveCurrent(index, line, a.live.pageURL) {
+			a.startLiveChannel(index, line, a.live.attempts-1)
+			return
+		}
+	}
 	// 单线路频道的重连到点了：原路重开一次，不换线、不判死。
 	if !a.live.retryAt.IsZero() {
 		if now.Before(a.live.retryAt) {
@@ -1459,10 +1465,15 @@ func (a *app) advanceLive(p mediaPlayer) {
 		switch {
 		case p.Err() != nil:
 			// 后端已经报错，马上换。
+		case a.live.pageURL != "" && p.Ended():
+			// 网页线路已经结束且刷新次数用完了，换下一条线路。
 		case p.Ready() && !p.Buffering():
 			// 真出画面了：清掉等待提示，这条线路这次算通过。
 			a.live.note = ""
 			a.live.retries = 0
+			if a.live.pageURL != "" && now.Sub(a.live.started) >= 15*time.Second && p.Playing() {
+				a.live.canRefresh = true
+			}
 			return
 		case p.Ready():
 			// 起播了却一直转圈：给 12 秒，还不走就换线。
@@ -1509,6 +1520,7 @@ func (a *app) advanceLive(p mediaPlayer) {
 	if a.live.playingStream >= 0 && a.live.playingStream < len(channel.Streams) {
 		a.markLiveLineDead(channel.Streams[a.live.playingStream].URL, now)
 	}
+	a.live.pageURL, a.live.canRefresh = "", false
 	next := a.liveNextStream(a.live.playingChannel, a.live.playingStream)
 	if !a.startLiveChannel(a.live.playingChannel, next, a.live.attempts) {
 		a.live.attempts = count

@@ -176,9 +176,11 @@ func appDarkTheme(c *ui.Context) *ui.Theme {
 	// 突兀的灰板（截图里那个"手机 IP"输入框）。这里换成同一族深蓝，焦点描边本来
 	// 就走 Accent（天蓝），整套控件才和卡片是一家人。
 	if currentUITheme == themeLx {
-		th.Surface = ui.Hex("#16233c")
-		th.SurfaceHover = ui.Hex("#1d2f4f")
-		th.SurfacePressed = ui.Hex("#243a5c")
+		// 输入框不再用比卡面深一大截的 #16233c：那会在蓝卡上切出一块近黑
+		// 的窟窿。这里取同族深蓝，只比卡面深一档，靠描边和文字对比分出层次。
+		th.Surface = ui.Hex("#1e3a5c")
+		th.SurfaceHover = ui.Hex("#25476b")
+		th.SurfacePressed = ui.Hex("#2d537c")
 		th.Border = ui.RGBA(255, 255, 255, 0.14)
 		th.Text = ui.Hex("#f2f5fb")
 		th.TextMuted = ui.Hex("#9db0c9")

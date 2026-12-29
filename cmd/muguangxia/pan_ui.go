@@ -24,6 +24,12 @@ type panUIState struct {
 	onAuthSuccess  func()
 	cardExpanded   bool
 
+	manualOpen     bool
+	manualProvider pan.Provider
+	manualInput    string
+	manualErr      string
+	manualBusy     bool
+
 	ucTVOpen       bool
 	ucTVBusy       bool
 	ucTVErr        string
@@ -288,7 +294,7 @@ func (a *app) panSiteEntries() []library.Entry {
 			if a.siteIsCleaned(key) {
 				continue
 			}
-			if !a.showFailedSites && a.isSiteFailed(key) {
+			if a.isSiteFailed(key) {
 				continue
 			}
 			seen[key] = true

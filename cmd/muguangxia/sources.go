@@ -11,6 +11,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const (
+	sourcesFilterAll    int = 0
+	sourcesFilterPan    int = 1
+	sourcesFilterReg    int = 2
+	sourcesFilterFailed int = 3
+)
+
 type sourcesSiteStats struct {
 	healthy        int
 	allVisible     int
@@ -39,9 +46,7 @@ func (a *app) collectSourcesSiteStats() sourcesSiteStats {
 			failed := a.isSiteFailed(entry.Key())
 			if failed {
 				st.failed++
-				if !a.showFailedSites {
-					continue
-				}
+				continue
 			} else {
 				st.healthy++
 			}
@@ -129,12 +134,32 @@ func (a *app) sourcesView(c *ui.Context) {
 	if a.sourcesTab < 0 || a.sourcesTab > 2 {
 		a.sourcesTab = 0
 	}
-	if a.sourcesSiteFilter < 0 || a.sourcesSiteFilter > 2 {
+	if a.sourcesSiteFilter < 0 || a.sourcesSiteFilter > 3 {
 		a.sourcesSiteFilter = 0
 	}
 	l := &a.library
 	p := paletteFor(c)
 	stats := a.collectSourcesSiteStats()
+	if a.sourcesSiteFilter == sourcesFilterFailed && stats.failed == 0 {
+		a.sourcesSiteFilter = sourcesFilterAll
+	}
+	if a.sourcesSiteFilter == sourcesFilterFailed && stats.failed > 0 {
+		now := time.Now()
+		minRemain := 30 * time.Second
+		for i := range l.documents {
+			doc := &l.documents[i]
+			for _, site := range doc.doc.Sites {
+				if site.Kind.Unsupported() {
+					continue
+				}
+				entry := library.Entry{Site: site, Config: doc.doc, Line: doc.line}
+				if _, rem, failed := a.siteHealthInfo(entry.Key(), now); failed && rem < minRemain {
+					minRemain = rem
+				}
+			}
+		}
+		c.After(max(time.Second, minRemain))
+	}
 	liveChannels := a.totalLiveChannelCount()
 	switchingSource := a.running(jobSourceProfile)
 
@@ -391,6 +416,11 @@ func (a *app) sourcesVODTab(c *ui.Context, stats sourcesSiteStats) {
 							if underlineTab(c, "sources-filter", "sources-filter-regular", fmt.Sprintf("常规站 (%d)", stats.regularVisible), a.sourcesSiteFilter == 2).Label("常规站").Clicked() {
 								a.sourcesSiteFilter = 2
 							}
+							if stats.failed > 0 || a.sourcesSiteFilter == sourcesFilterFailed {
+								if underlineTab(c, "sources-filter", "sources-filter-failed", fmt.Sprintf("失效 (%d)", stats.failed), a.sourcesSiteFilter == sourcesFilterFailed).Label("失效").Clicked() {
+									a.sourcesSiteFilter = sourcesFilterFailed
+								}
+							}
 						})
 					})
 					ui.Text(c, "点击站点直接进入分类浏览").FontSize(listSummaryFontSize).TextColor(p.textFaint)
@@ -404,17 +434,19 @@ func (a *app) sourcesVODTab(c *ui.Context, stats sourcesSiteStats) {
 					renderedSites += a.documentSites(c, &l.documents[i])
 				}
 
-				if len(l.documents) > 0 && stats.allVisible == 0 && stats.failed > 0 && !a.showFailedSites {
-					ui.Text(c, "当前没有可用站点，可点击「重新测速」重新检测。").FontSize(13).TextColor(p.textMuted)
+				if len(l.documents) > 0 && stats.allVisible == 0 && stats.failed > 0 && a.sourcesSiteFilter != sourcesFilterFailed {
+					ui.Text(c, "当前没有可用站点，可切换到「失效」查看原因并恢复，或点击「重新测速」重新检测。").FontSize(13).TextColor(p.textMuted)
 				} else if renderedSites == 0 && stats.allVisible > 0 {
 					hint := "当前筛选下没有匹配的站点。"
 					switch a.sourcesSiteFilter {
-					case 1:
+					case sourcesFilterPan:
 						hint = "当前片源中没有可用的网盘站点。"
-					case 2:
+					case sourcesFilterReg:
 						hint = "当前片源中没有可用的常规站点。"
 					}
 					ui.Text(c, hint).FontSize(13).TextColor(p.textMuted)
+				} else if renderedSites == 0 && a.sourcesSiteFilter == sourcesFilterFailed && stats.failed > 0 {
+					ui.Text(c, "当前没有失效站点。").FontSize(13).TextColor(p.textMuted)
 				} else if stats.allVisible == 0 && stats.failed == 0 && !a.running(jobConfig) {
 					if stats.unsupported > 0 {
 						// 全 jar 配置（比如王小二）否则只剩一句「暂无可用站点」，看不出原因。
@@ -458,13 +490,17 @@ func (a *app) sourcesVODTab(c *ui.Context, stats sourcesSiteStats) {
 					prefix := ""
 					if stats.failed > 0 {
 						prefix = "已隐藏 "
-						if a.showFailedSites {
-							prefix = "当前共含 "
+						if a.sourcesSiteFilter == sourcesFilterFailed {
+							prefix = "当前显示 "
 						}
 					}
 					note := prefix + strings.Join(parts, "、")
 					if stats.failed > 0 {
-						note += " · 点右上「重新测速」复检"
+						if a.sourcesSiteFilter == sourcesFilterFailed {
+							note += " · 到期自动复检，也可单个或全部恢复"
+						} else {
+							note += " · 点右上「重新测速」复检，切到「失效」可查看原因并恢复"
+						}
 					}
 					ui.Row(c).FillWidth().Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, note).FontSize(12).TextColor(p.textFaint).Grow(1)
@@ -476,15 +512,16 @@ func (a *app) sourcesVODTab(c *ui.Context, stats sourcesSiteStats) {
 							}
 						}
 						if stats.failed > 0 {
+							if a.sourcesSiteFilter == sourcesFilterFailed {
+								if ghostButton(c, "全部恢复").Padding(4, 10).Clicked() {
+									count := stats.failed
+									a.clearSiteHealth()
+									a.sourcesSiteFilter = sourcesFilterAll
+									a.setNotice(fmt.Sprintf("已恢复 %d 个失效站点", count))
+								}
+							}
 							if ghostButton(c, "清理失效站点").Padding(4, 10).Clicked() {
 								a.cleanFailedSitesNow()
-							}
-							toggle := "查看失效站点"
-							if a.showFailedSites {
-								toggle = "隐藏失效站点"
-							}
-							if ghostButton(c, toggle).Padding(4, 10).Clicked() {
-								a.showFailedSites = !a.showFailedSites
 							}
 						}
 					})
@@ -673,14 +710,19 @@ func (a *app) documentSites(c *ui.Context, document *libraryDocument) int {
 		if a.siteIsCleaned(entry.Key()) {
 			continue
 		}
-		if a.isSiteFailed(entry.Key()) && !a.showFailedSites {
+		failed := a.isSiteFailed(entry.Key())
+		if a.sourcesSiteFilter == sourcesFilterFailed {
+			if !failed {
+				continue
+			}
+		} else if failed {
 			continue
 		}
 		isPan := isPanSiteKind(site.Kind)
-		if a.sourcesSiteFilter == 1 && !isPan {
+		if a.sourcesSiteFilter == sourcesFilterPan && !isPan {
 			continue
 		}
-		if a.sourcesSiteFilter == 2 && isPan {
+		if a.sourcesSiteFilter == sourcesFilterReg && isPan {
 			continue
 		}
 		visible = append(visible, entry)
@@ -693,19 +735,40 @@ func (a *app) documentSites(c *ui.Context, document *libraryDocument) int {
 		ui.Row(c).FillWidth().Wrap().Padding(4, 0, 6, 0).Gap(8).Children(func() {
 			for i, entry := range visible {
 				key := entry.Key()
-				failed := a.isSiteFailed(key)
 				isPan := isPanSiteKind(entry.Site.Kind)
+				chipKey := fmt.Sprintf("site-%d-%s", i, entry.Site.Key)
+				info, rem, failed := a.siteHealthInfo(key, time.Now())
+				if failed {
+					statusText := "失效"
+					if info.Streak > 0 {
+						statusText = fmt.Sprintf("失败%d次", info.Streak)
+						if remText := formatCooldownRemaining(rem); remText != "" {
+							statusText += " · " + remText
+						}
+					}
+					tip := fmt.Sprintf("%s · %s", entry.Site.Name, siteHealthReasonLabel(info.Reason))
+					if info.Streak > 0 {
+						tip += fmt.Sprintf("（连续 %d 次）", info.Streak)
+					}
+					if remText := formatCooldownRemaining(rem); remText != "" {
+						tip += " · 约 " + remText + " 后自动复检"
+					}
+					openClicked, recoverClicked := sourceFailedSiteTile(c, chipKey, entry.Site.Name, isPan, statusText, tip)
+					if recoverClicked {
+						a.markSiteHealthy(key)
+						a.setNotice("已恢复站点「" + entry.Site.Name + "」")
+					} else if openClicked {
+						a.openSite(entry)
+					}
+					continue
+				}
 				state := sourceChipNormal
 				latencyText := ""
 				tier := 0
-				if failed {
-					state = sourceChipFailed
-					latencyText = "失效"
-				} else if d, ok := a.latency.get(key); ok {
+				if d, ok := a.latency.get(key); ok {
 					latencyText = formatLatency(d)
 					tier = latencyTier(d.Milliseconds())
 				}
-				chipKey := fmt.Sprintf("site-%d-%s", i, entry.Site.Key)
 				if sourceStatusChip(c, chipKey, entry.Site.Name, isPan, latencyText, tier, state).Clicked() {
 					a.openSite(entry)
 				}
@@ -723,4 +786,55 @@ func (a *app) documentSites(c *ui.Context, document *libraryDocument) int {
 	}
 	ui.Collapsible(c.Key(document.doc.URL), label, &document.open, renderChips)
 	return len(visible)
+}
+
+// sourceFailedSiteTile renders a failed site with its failure count/cooldown
+// and a dedicated restore button so it leaves the failed list immediately.
+func sourceFailedSiteTile(c *ui.Context, key, name string, isPan bool, statusText, tooltip string) (openClicked, recoverClicked bool) {
+	p := paletteFor(c)
+	row := ui.Row(c.Key(key+"-row")).Padding(0, 5, 0, 5).Gap(6).Height(32).AlignItems(ui.Center).
+		Background(ui.RGBA(239, 68, 68, 0.08)).Border(1, ui.Transparent).Radius(8)
+	if row.Hovered() {
+		row.Background(ui.RGBA(239, 68, 68, 0.14)).Border(1, p.dangerBorder)
+	}
+	row.Children(func() {
+		openBtn := ui.ButtonBase(c.Key(key)).Grow(1).MinWidth(0).FillHeight().Padding(0, 8).Gap(7).
+			AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(name).Tooltip(tooltip)
+		nameColor := p.dangerLightText
+		if openBtn.Hovered() {
+			nameColor = p.text
+		}
+		animName := openBtn.AnimateColor("site-failed-fg", nameColor, animColor)
+		openBtn.Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(p.danger).Shrink(0).PassThrough()
+			ui.Row(c).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center).PassThrough().Children(func() {
+				ui.Text(c, name).FontSize(12).TextColor(animName).SingleLine().PassThrough()
+				if isPan {
+					ui.Text(c, "网盘").Padding(1, 5).Radius(4).FontSize(10).Bold().
+						Background(p.accentSoft).TextColor(p.accentLightText).SingleLine().PassThrough()
+				}
+			})
+			if statusText != "" {
+				ui.Text(c, statusText).FontSize(11).FontFeatures("tnum").
+					TextColor(p.dangerLightText).SingleLine().Shrink(0).PassThrough()
+			}
+		})
+		openClicked = applyPressPose(openBtn).Clicked()
+		recBtn := ui.ButtonBase(c.Key(key+"-recover")).Height(24).Padding(0, 8).Radius(6).
+			AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0).Label("恢复 " + name).Tooltip("移出失效列表并允许搜索")
+		rBg := p.surfaceSubtle
+		rBorder := p.border
+		rFg := p.textMuted
+		if recBtn.Hovered() {
+			rBg = p.surfaceHover
+			rBorder = p.borderControl
+			rFg = p.text
+		}
+		animRFg := animateButtonChrome(recBtn, "site-rec", rBg, rBorder, rFg)
+		recBtn.Children(func() {
+			ui.Text(c, "恢复").FontSize(11).TextColor(animRFg).SingleLine().PassThrough()
+		})
+		recoverClicked = applyPressPose(recBtn).Clicked()
+	})
+	return openClicked, recoverClicked
 }

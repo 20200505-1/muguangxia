@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"zhangping/internal/catalog"
 	"zhangping/internal/douban"
-	"github.com/egoist/mygo/ui"
 )
 
 type discoveryList struct {
@@ -363,6 +363,29 @@ func (a *app) homeView(c *ui.Context) {
 			a.loadDiscoveryTab(true)
 		}
 	}
+	renderCategoryButton := func() {
+		if d.tab == "sites" || list.message != "" {
+			return
+		}
+		btn := ui.Button(c, "全部分类 ›").Key("discovery-categories").Height(30).Padding(0, 10).Radius(8).Shrink(0).
+			Cursor(ui.CursorPointer).Tooltip("打开影视分类")
+		bg := p.controlBg
+		border := p.borderControl
+		fg := p.textMuted
+		if btn.Hovered() {
+			bg = p.accentSoft
+			border = p.accentBorder
+			fg = p.text
+		}
+		btn.Background(btn.AnimateColor("category-bg", bg, animColor)).
+			Border(1, btn.AnimateColor("category-bd", border, animColor)).
+			TextColor(animateButtonChrome(btn, "category-fg", bg, border, fg))
+		applyPressPose(btn)
+		if btn.Clicked() {
+			a.push(routeDoubanCategories)
+			a.loadDoubanCategory(false)
+		}
+	}
 	renderDiscoveryMeta := func(separateRow bool) {
 		if d.tab == "sites" {
 			return
@@ -374,6 +397,7 @@ func (a *app) homeView(c *ui.Context) {
 		if separateRow {
 			ui.Spacer(c)
 		}
+		renderCategoryButton()
 		renderRefreshButton()
 	}
 	renderTabs := func(grow bool) {

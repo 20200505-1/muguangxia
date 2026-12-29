@@ -2,7 +2,7 @@
   "name": "幕光匣",
   "slug": "muguangxia",
   "identifier": "com.muguangxia.desktop",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "main": "./cmd/muguangxia",
   "icon": "icon.png",
   "resourcesExclude": [

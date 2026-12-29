@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/net/html/charset"
 	"zhangping/internal/config"
 	"zhangping/internal/httpx"
 	"zhangping/internal/urljoin"
-	"golang.org/x/net/html/charset"
 )
 
 const cmsMaxBytes = 16 << 20

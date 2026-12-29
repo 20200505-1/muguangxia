@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>幕光匣 Muguangxia — 原生多源桌面播放器</title>
-<meta name="description" content="幕光匣是一款原生桌面多源播放器：直播、TVBox 影视、本地与私有媒体库、手机遥控和同网互传放进同一个窗口。当前版本 0.1.4，免费开源 MIT，不内置任何片源与网址。">
+<meta name="description" content="幕光匣是一款原生桌面多源播放器：直播、TVBox 影视、本地与私有媒体库、手机遥控和同网互传放进同一个窗口。当前版本 0.1.6，免费开源 MIT，不内置任何片源与网址。">
 <meta name="theme-color" content="#0d1428">
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="stylesheet" href="assets/style.css">
@@ -40,7 +40,7 @@
       <span class="grid-mask"></span>
     </div>
     <div class="wrap hero-inner">
-      <p class="hero-badge hero-anim" style="--delay:.02s"><span class="pulse-dot"></span>v0.1.4 已发布 · Windows 10 / 11 x64</p>
+      <p class="hero-badge hero-anim" style="--delay:.02s"><span class="pulse-dot"></span>v0.1.6 已发布 · Windows 10 / 11 x64</p>
       <div class="hero-icon-wrap hero-anim" style="--delay:.08s">
         <span class="hero-ring" aria-hidden="true"></span>
         <img class="hero-icon" src="assets/icon.svg" alt="幕光匣图标" width="96" height="96">
@@ -149,7 +149,7 @@
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>
           </span>
           <h3>mpv 播放内核</h3>
-          <p>mpv 硬件解码，进度记忆、自动下一集、跳过片头片尾、倍速、弹幕、外挂字幕、画中画与系统媒体控制，播放体验干净顺手。</p>
+          <p>mpv 硬件解码，进度记忆、自动下一集、跳过片头片尾、倍速、弹幕、外挂字幕、画中画与系统媒体控制；HLS 默认启用保守的「M3U8 净化」清理插播广告，点播中途卡顿或出错时自动刷新线路并切换备用源。</p>
         </article>
 
         <article class="card reveal">
@@ -494,7 +494,7 @@
 
         <figure class="shot-card reveal">
           <button class="shot-btn" type="button" data-full="screenshots/muguangxia-about.webp" data-caption="关于与更新：当前版本、引用来源、优势说明与检查更新">
-            <img src="screenshots/muguangxia-about.webp" alt="设置页关于与更新区域，展示当前版本 0.1.4、检查更新、引用来源与优势说明" width="1250" height="980" loading="lazy">
+            <img src="screenshots/muguangxia-about.webp" alt="设置页关于与更新区域，展示当前版本 0.1.6、检查更新、引用来源与优势说明" width="1250" height="980" loading="lazy">
             <span class="shot-zoom" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>
             </span>
@@ -514,17 +514,17 @@
           <p class="eyebrow">DOWNLOAD</p>
           <h2 id="install-title">下载与安装</h2>
         </div>
-        <p class="section-intro">当前版本 <strong>v0.1.4</strong>，面向 Windows 10 / 11 x64。安装包与更新清单只发布在 GitHub Releases；安装和升级都是覆盖方式，用户数据保持不变。</p>
+        <p class="section-intro">当前版本 <strong>v0.1.6</strong>，面向 Windows 10 / 11 x64。安装包与更新清单只发布在 GitHub Releases；安装和升级都是覆盖方式，用户数据保持不变。</p>
       </div>
 
       <div class="install-grid" data-stagger>
         <div class="platform-card reveal">
           <div class="card-top">
             <span class="platform-tag">Windows</span>
-            <span class="platform-ver">v0.1.4</span>
+            <span class="platform-ver">v0.1.6</span>
           </div>
           <h3>Windows 10 / 11 x64</h3>
-          <p class="platform-meta">安装包 <code>muguangxia-setup-0.1.4-amd64.exe</code>，内含 <code>mpv-2.dll</code> 与运行所需组件，按提示完成安装即可。</p>
+          <p class="platform-meta">安装包 <code>muguangxia-setup-0.1.6-amd64.exe</code>，内含 <code>mpv-2.dll</code> 与运行所需组件，按提示完成安装即可。</p>
           <p><a class="btn btn-primary btn-sm" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">下载 Windows 安装包</a></p>
           <ol class="steps">
             <li>
@@ -613,6 +613,15 @@
         </div>
       </div>
 
+      <div class="start-note reveal">
+        <span class="start-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>
+        </span>
+        <div>
+          <strong>v0.1.6 更新亮点</strong>
+          <p>点播中途卡顿或出错时先刷新当前线路，5 秒后自动切换备用源，可立即切换、取消或撤回原源；站点按 5 分钟 / 30 分钟 / 2 小时 / 24 小时阶梯冷却，连续 4 部影片播放失败才隐藏，片源管理「失效」页可查看原因、剩余冷却并单个或全部恢复；弹幕电影全名只搜到周边视频时自动缩短关键词补查正片；HLS 播放默认清理 M3U8 插播广告。</p>
+        </div>
+      </div>
       <div class="start-note reveal">
         <span class="start-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>
@@ -713,7 +722,7 @@
           <img src="assets/icon.svg" alt="" width="56" height="56">
           <div>
             <h2>一个入口，<br class="cta-break">聚合你自己的所有片源。</h2>
-            <p>幕光匣 v0.1.4 · Windows 10 / 11 x64 · 免费开源 MIT</p>
+            <p>幕光匣 v0.1.6 · Windows 10 / 11 x64 · 免费开源 MIT</p>
           </div>
         </div>
         <div class="cta-actions">

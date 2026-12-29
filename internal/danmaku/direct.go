@@ -161,12 +161,7 @@ type so360Row struct {
 	PlaylinksYear   json.RawMessage `json:"playlinks_year"`
 }
 
-func (p *directProvider) Search(ctx context.Context, title, episode string) ([]Episode, error) {
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return nil, nil
-	}
-	targetEp, _ := strconv.Atoi(strings.TrimSpace(episode))
+func (p *directProvider) searchRows(ctx context.Context, title string) ([]so360Row, error) {
 	searchURL := fmt.Sprintf("%s/index?force_v=1&kw=%s&from=&pageno=1&v_ap=1&tab=all",
 		strings.TrimRight(p.endpoints.so360, "/"), url.QueryEscape(title))
 	data, err := p.get(ctx, searchURL, nil)
@@ -191,6 +186,48 @@ func (p *directProvider) Search(ctx context.Context, title, episode string) ([]E
 	if err := json.Unmarshal(longData, &parsed); err != nil {
 		return nil, fmt.Errorf("弹幕搜索响应格式无效")
 	}
+	return parsed.Rows, nil
+}
+
+func (p *directProvider) Search(ctx context.Context, title, episode string) ([]Episode, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return nil, nil
+	}
+	targetEp, _ := strconv.Atoi(strings.TrimSpace(episode))
+	rows, err := p.searchRows(ctx, title)
+	if err != nil {
+		return nil, err
+	}
+	queryNorm := normalizeDirectTitle(title)
+	plainTitle := strings.Trim(title, "《》")
+	quotedTitle := "《" + plainTitle + "》"
+	// 360 sometimes returns only extras for the full title. Retry once with
+	// a shorter prefix, keeping only movies matching the original title.
+	var hasExact, hasExtras bool
+	for _, row := range rows {
+		if normalizeDirectTitle(row.TitleTxt) == queryNorm {
+			hasExact = true
+			break
+		}
+		if row.CatName == "电影" && strings.Contains(row.TitleTxt, quotedTitle) {
+			hasExtras = true
+		}
+	}
+	if chars := []rune(plainTitle); !hasExact && hasExtras && len(chars) >= 3 {
+		prefix := string(chars[:min(4, len(chars)-1)])
+		extra, err := p.searchRows(ctx, prefix)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err == nil {
+			for _, row := range extra {
+				if row.CatName == "电影" && normalizeDirectTitle(row.TitleTxt) == queryNorm {
+					rows = append(rows, row)
+				}
+			}
+		}
+	}
 
 	type candidateRow struct {
 		row           so360Row
@@ -200,9 +237,8 @@ func (p *directProvider) Search(ctx context.Context, title, episode string) ([]E
 		sites         []string
 		exact         bool
 	}
-	queryNorm := normalizeDirectTitle(title)
 	var candidates []candidateRow
-	for _, row := range parsed.Rows {
+	for _, row := range rows {
 		if strings.TrimSpace(row.TitleTxt) == "" {
 			continue
 		}
@@ -397,6 +433,10 @@ func (p *directProvider) Search(ctx context.Context, title, episode string) ([]E
 		row := c.row
 		switch row.CatName {
 		case "电影":
+			label := "正片"
+			if !c.exact && strings.Contains(row.TitleTxt, quotedTitle) {
+				label = "相关视频"
+			}
 			for _, site := range c.sites {
 				id, ok := directEpisodeID(site, c.playlinks[site])
 				if !ok {
@@ -406,7 +446,7 @@ func (p *directProvider) Search(ctx context.Context, title, episode string) ([]E
 					ID:      id,
 					AnimeID: row.EnID + ":" + site,
 					Anime:   formatDirectAnime(row.TitleTxt, string(row.Year), row.CatName, site),
-					Name:    fmt.Sprintf("【%s】 正片", platformLabel(site)),
+					Name:    fmt.Sprintf("【%s】 %s", platformLabel(site), label),
 				})
 			}
 		case "电视剧", "动漫":
@@ -766,6 +806,7 @@ func (p *directProvider) tencentComments(ctx context.Context, vid string) ([]Com
 		}
 		var doc struct {
 			List []struct {
+				Likes        flexString `json:"up_count"`
 				TimeOffset   flexString `json:"time_offset"`
 				Content      string     `json:"content"`
 				ContentStyle string     `json:"content_style"`
@@ -810,6 +851,7 @@ func (p *directProvider) tencentComments(ctx context.Context, vid string) ([]Com
 				Mode:  mode,
 				Color: color,
 				Text:  text,
+				Likes: parseLikes(string(item.Likes)),
 			})
 		}
 		return out, nil
@@ -887,6 +929,7 @@ func parseIqiyiBulletXML(data []byte) ([]Comment, error) {
 		}
 		var item struct {
 			Content  string `xml:"content"`
+			Likes    string `xml:"likeCount"`
 			ShowTime string `xml:"showTime"`
 			Color    string `xml:"color"`
 			Position int    `xml:"position"`
@@ -914,6 +957,7 @@ func parseIqiyiBulletXML(data []byte) ([]Comment, error) {
 			Mode:  mode,
 			Color: parseHexColor(item.Color, 0xffffff),
 			Text:  text,
+			Likes: parseLikes(item.Likes),
 		})
 	}
 	return out, nil
@@ -991,6 +1035,7 @@ func (p *directProvider) mangoComments(ctx context.Context, cid, vid string) ([]
 				Items []struct {
 					Time       float64         `json:"time"`
 					Content    string          `json:"content"`
+					Likes      flexString      `json:"up"`
 					V2Position int             `json:"v2_position"`
 					V2Color    json.RawMessage `json:"v2_color"`
 				} `json:"items"`
@@ -1020,6 +1065,7 @@ func (p *directProvider) mangoComments(ctx context.Context, cid, vid string) ([]
 				Mode:  mode,
 				Color: parseMangoColor(item.V2Color),
 				Text:  text,
+				Likes: parseLikes(string(item.Likes)),
 			})
 		}
 		return out, nil
@@ -1107,7 +1153,11 @@ func (p *directProvider) bilibiliComments(ctx context.Context, kind, value strin
 	if err != nil {
 		return nil, fmt.Errorf("解压B站弹幕失败：%w", err)
 	}
-	return Parse(xmlBytes)
+	comments, err := parse(xmlBytes, true)
+	if err == nil {
+		p.biliLikes(ctx, cid, comments)
+	}
+	return comments, err
 }
 
 type youkuDanmuMsg struct {
@@ -1166,11 +1216,11 @@ func (p *directProvider) youkuComments(ctx context.Context, vid string) ([]Comme
 
 func (p *directProvider) youkuProbeComments(ctx context.Context, vid, tk, tkEnc string) ([]Comment, error) {
 	var (
-		all        []Comment
-		firstErr   error
-		succeeded  int
-		emptyRun   int
-		foundAny   bool
+		all       []Comment
+		firstErr  error
+		succeeded int
+		emptyRun  int
+		foundAny  bool
 	)
 	for i := range youkuFallbackWindows {
 		if ctx.Err() != nil {
@@ -1337,9 +1387,10 @@ func (p *directProvider) youkuFetchWindow(ctx context.Context, vid string, mat, 
 		Code flexString `json:"code"`
 		Data struct {
 			Result []struct {
-				PlayAt    flexString `json:"playat"`
-				Content   string     `json:"content"`
-				Propertis string     `json:"propertis"`
+				PlayAt    flexString      `json:"playat"`
+				Content   string          `json:"content"`
+				Ext       json.RawMessage `json:"extFields"`
+				Propertis string          `json:"propertis"`
 			} `json:"result"`
 		} `json:"data"`
 	}
@@ -1384,6 +1435,7 @@ func (p *directProvider) youkuFetchWindow(ctx context.Context, vid string, mat, 
 			Mode:  mode,
 			Color: color,
 			Text:  text,
+			Likes: youkuLikes(item.Ext),
 		})
 	}
 	return out, nil

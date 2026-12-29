@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -74,6 +75,10 @@ type downloadTask struct {
 	// tasks it points at the finished folder when it differs from Dir.
 	OpenDir string    `json:"openDir,omitempty"`
 	Created time.Time `json:"created"`
+
+	// Speed 和 ETA 是运行期统计（字节/秒、剩余秒数），不写入 downloads.json。
+	Speed int64 `json:"-"`
+	ETA   int64 `json:"-"`
 
 	cancel context.CancelFunc
 }
@@ -861,10 +866,18 @@ func (a *app) downloadOnce(ctx context.Context, task *downloadTask, rawURL strin
 	if total > 0 {
 		total += offset
 	}
-	a.updateTask(task, func() { task.Total = total; task.Done = offset })
+	a.updateTask(task, func() {
+		task.Total = total
+		task.Done = offset
+		task.Speed = 0
+		task.ETA = 0
+	})
 
 	buf := make([]byte, 64*1024)
-	last := time.Now()
+	now := time.Now()
+	last := now
+	sampleAt, sampleBytes := now, offset
+	var speed int64
 	for {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
@@ -873,8 +886,15 @@ func (a *app) downloadOnce(ctx context.Context, task *downloadTask, rawURL strin
 			}
 			offset += int64(n)
 			if time.Since(last) > 150*time.Millisecond {
-				a.updateTask(task, func() { task.Done = offset })
-				last = time.Now()
+				now = time.Now()
+				speed = smoothDownloadSpeed(speed, offset-sampleBytes, now.Sub(sampleAt))
+				eta := downloadETA(offset, total, speed)
+				a.updateTask(task, func() {
+					task.Done = offset
+					task.Speed = speed
+					task.ETA = eta
+				})
+				sampleAt, sampleBytes, last = now, offset, now
 			}
 		}
 		if readErr == io.EOF {
@@ -885,8 +905,67 @@ func (a *app) downloadOnce(ctx context.Context, task *downloadTask, rawURL strin
 		}
 	}
 	done := offset
-	a.updateTask(task, func() { task.Done = done })
+	a.updateTask(task, func() {
+		task.Done = done
+		task.Speed = 0
+		task.ETA = 0
+	})
 	return file.Close()
+}
+
+// smoothDownloadSpeed 用上一次速度对新采样做简单指数平滑，避免 150ms/400ms
+// 窗口内的抖动让界面数字来回跳。
+func smoothDownloadSpeed(prev, deltaBytes int64, elapsed time.Duration) int64 {
+	if deltaBytes <= 0 || elapsed <= 0 {
+		return 0
+	}
+	raw := int64(float64(deltaBytes) / elapsed.Seconds())
+	if raw <= 0 {
+		return 0
+	}
+	if prev <= 0 {
+		return raw
+	}
+	return (prev + raw*2) / 3
+}
+
+// downloadETA 根据当前速度估算剩余秒数；总大小未知或速度为零时返回 0。
+func downloadETA(done, total, speed int64) int64 {
+	if speed <= 0 || total <= 0 || done >= total {
+		return 0
+	}
+	remaining := total - done
+	eta := (remaining + speed - 1) / speed
+	if eta < 1 {
+		eta = 1
+	}
+	return eta
+}
+
+func formatDownloadETA(seconds int64) string {
+	if seconds <= 0 {
+		return ""
+	}
+	if seconds < 60 {
+		return fmt.Sprintf("%d 秒", seconds)
+	}
+	if seconds < 3600 {
+		return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
+	}
+	return fmt.Sprintf("%d:%02d:%02d", seconds/3600, (seconds%3600)/60, seconds%60)
+}
+
+// downloadSpeedSummary 生成任务行上的实时速度 / 剩余时间摘要；没有可显示
+// 数据时返回空串，避免在刚排队或连接种子时闪烁无意义的占位。
+func downloadSpeedSummary(speed, eta int64) string {
+	parts := make([]string, 0, 2)
+	if speed > 0 {
+		parts = append(parts, humanBytes(speed)+"/s")
+	}
+	if eta > 0 {
+		parts = append(parts, "剩余 "+formatDownloadETA(eta))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func magnetTempDir(task *downloadTask) string {
@@ -1092,6 +1171,8 @@ func (a *app) runTorrentDownload(ctx context.Context, task *downloadTask, t *tor
 		task.Total = total
 		task.InfoHash = hash
 		task.Done = minInt64(torrentCompletedBytes(t, selected), total)
+		task.Speed = 0
+		task.ETA = 0
 	})
 
 	if len(task.BTFiles) == 0 {
@@ -1106,11 +1187,21 @@ func (a *app) runTorrentDownload(ctx context.Context, task *downloadTask, t *tor
 	}
 	ticker := time.NewTicker(400 * time.Millisecond)
 	defer ticker.Stop()
+	lastSample := time.Now()
+	lastDone := minInt64(torrentCompletedBytes(t, selected), total)
+	var speed int64
 	for {
 		done := torrentCompletedBytes(t, selected)
+		done = minInt64(done, total)
+		now := time.Now()
+		speed = smoothDownloadSpeed(speed, done-lastDone, now.Sub(lastSample))
+		eta := downloadETA(done, total, speed)
+		lastSample, lastDone = now, done
 		a.updateTask(task, func() {
-			task.Done = minInt64(done, total)
+			task.Done = done
 			task.Total = total
+			task.Speed = speed
+			task.ETA = eta
 		})
 		if total >= 0 && done >= total {
 			break
@@ -1267,12 +1358,14 @@ func (a *app) runDownload(task *downloadTask) {
 	}
 	task.State = downloadRunning
 	task.cancel = cancel
+	task.Speed, task.ETA = 0, 0
 	a.download.mu.Unlock()
 	defer cancel()
 
 	err := a.fetchDownload(ctx, task)
 	a.download.mu.Lock()
 	task.cancel = nil
+	task.Speed, task.ETA = 0, 0
 	switch {
 	case err == nil:
 		task.State, task.Err = downloadDone, ""
@@ -1325,6 +1418,7 @@ func (a *app) pauseDownload(task *downloadTask) {
 	a.download.mu.Lock()
 	if task.State == downloadRunning || task.State == downloadQueued {
 		task.State = downloadPaused
+		task.Speed, task.ETA = 0, 0
 		if task.cancel != nil {
 			task.cancel()
 		}
@@ -1339,6 +1433,7 @@ func (a *app) resumeDownload(task *downloadTask) {
 	case downloadPaused, downloadFailed:
 		task.State = downloadQueued
 		task.Err = ""
+		task.Speed, task.ETA = 0, 0
 	default:
 		a.download.mu.Unlock()
 		return
@@ -1351,6 +1446,7 @@ func (a *app) resumeDownload(task *downloadTask) {
 func (a *app) cancelDownload(task *downloadTask) {
 	a.download.mu.Lock()
 	task.State = downloadCanceled
+	task.Speed, task.ETA = 0, 0
 	if task.cancel != nil {
 		task.cancel()
 	}
@@ -1376,6 +1472,7 @@ func (a *app) pauseDownloads() {
 	for _, task := range a.download.tasks {
 		if task.State == downloadRunning || task.State == downloadQueued {
 			task.State = downloadPaused
+			task.Speed, task.ETA = 0, 0
 			if task.cancel != nil {
 				task.cancel()
 			}
@@ -1426,94 +1523,123 @@ func (a *app) downloadView(c *ui.Context) {
 	ui.Scroll(c).Key("download-scroll").Label("下载").Fill().Gap(14).
 		ScrollbarStyle(appScrollbar).Children(func() {
 		ui.Column(c).FillWidth().Padding(0, scrollGutter, 0, 0).Gap(14).Children(func() {
-			card := ui.Column(c).FillWidth().MaxWidth(860).Padding(20).Gap(12).Radius(16)
-			applyPane(card, p, p.surfaceMat)
-			card.Children(func() {
-				ui.Text(c, "下载地址 / 磁力链接 / 种子链接 / 网盘分享链接").FontSize(13).TextColor(p.textMuted)
-				ui.TextInput(c, &a.download.input).Label("下载地址").
-					Placeholder("https://…、.torrent 种子链接、magnet:?xt=… 或夸克/UC/阿里/百度/115/PikPak 分享链接").FillWidth().AutoFocus().Submitted()
-				ui.TextInput(c, &a.download.title).Label("剧名").
-					Placeholder(downloadTitlePlaceholder(a.download.series)).FillWidth()
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "类型").FontSize(13).TextColor(p.textMuted)
-					kind := 0
-					if a.download.series {
-						kind = 1
-					}
-					if ui.Segmented(c, &kind, "电影", "剧集").Changed() {
-						a.download.series = kind == 1
-						a.saveDownloadPrefs()
-					}
-				})
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-					if primaryButton(c, "开始下载").Clicked() {
-						a.download.mu.Lock()
-						link, name, series := a.download.input, a.download.title, a.download.series
-						a.download.mu.Unlock()
-						a.submitDownload(link, name, series)
-					}
-					if glassButton(c, "打开 "+downloadRoot).Clicked() {
-						c.OpenURL("file:///" + strings.ReplaceAll(downloadRoot, `\`, "/"))
-					}
-				})
-				ui.Row(c).FillWidth().Gap(10).AlignItems(ui.End).Children(func() {
-					ui.TextInput(c, &a.download.root).Label("下载位置").
-						Placeholder(`D:\Resource`).FillWidth()
-					if glassButton(c, "应用").Clicked() {
-						a.applyDownloadRoot(a.download.root)
-					}
-				})
-				if failure != "" {
-					ui.Text(c, failure).FontSize(12.5).TextColor(p.warning).SingleLine()
-				} else if notice != "" {
-					ui.Text(c, notice).FontSize(12.5).TextColor(p.textMuted).SingleLine()
+			winW, _ := c.Size()
+			stacked := winW > 0 && winW < 1080
+			layout := ui.Row(c).FillWidth().Gap(14).AlignItems(ui.Start)
+			if stacked {
+				layout = layout.Wrap()
+			}
+			layout.Children(func() {
+				leftCol := ui.Column(c).Gap(14)
+				if stacked {
+					leftCol = leftCol.Grow(1).MinWidth(460)
+				} else {
+					leftCol = leftCol.Grow(1).MinWidth(380)
 				}
-				ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "剧集保存到 "+downloadRoot+`\<剧名>\，电影直接放 `+downloadRoot+`\；直链和 .m3u8 可暂停、继续。磁力链接由幕光匣内置 BT 引擎下载整部资源；夸克、UC、阿里云盘、百度网盘、115 网盘、PikPak 分享可解析后选择文件下载或在线播放。`).
-						FontSize(12).TextColor(p.textFaint).Grow(1)
-					// 按钮文字就是显示文字，别指望 Label()——那是无障碍标签。
-					// 不足 1 MB 不报数字，省得出现"58 KB"这种让人以为按钮坏了的数。
-					cacheLabel := "清理缓存"
-					if used := a.cacheBytes(); used >= 1<<20 {
-						cacheLabel = "清理缓存 " + humanSize(used)
-					}
-					if glassButton(c, cacheLabel).
-						Tooltip("清掉边下边播留下的分片和过期日志，登录状态和观看记录不动").
-						Clicked() {
-						if freed := a.clearCachesNow(); freed > 0 {
-							a.status = "已释放 " + humanSize(freed)
-						} else {
-							a.status = "缓存已经是干净的"
+				leftCol.Children(func() {
+					card := ui.Column(c).FillWidth().Padding(20).Gap(12).Radius(16)
+					applyPane(card, p, p.surfaceMat)
+					card.Children(func() {
+						ui.Text(c, "下载地址 / 磁力链接 / 种子链接 / 网盘分享链接").FontSize(13).TextColor(p.textMuted)
+						ui.TextInput(c, &a.download.input).Label("下载地址").
+							Placeholder("https://…、.torrent 种子链接、magnet:?xt=… 或夸克/UC/阿里/百度/115/PikPak 分享链接").FillWidth().AutoFocus().Submitted()
+						ui.TextInput(c, &a.download.title).Label("剧名").
+							Placeholder(downloadTitlePlaceholder(a.download.series)).FillWidth()
+						ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "类型").FontSize(13).TextColor(p.textMuted)
+							kind := 0
+							if a.download.series {
+								kind = 1
+							}
+							if ui.Segmented(c, &kind, "电影", "剧集").Changed() {
+								a.download.series = kind == 1
+								a.saveDownloadPrefs()
+							}
+						})
+						ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
+							if primaryButton(c, "开始下载").Clicked() {
+								a.download.mu.Lock()
+								link, name, series := a.download.input, a.download.title, a.download.series
+								a.download.mu.Unlock()
+								a.submitDownload(link, name, series)
+							}
+							// 磁力 / 种子链接可以跳过“先加任务再等”，直接进内置 BT
+							// 引擎边下边播；下载页自己的入口失败时只在页面提示，不乱弹窗。
+							link := cleanUserURL(strings.TrimSpace(a.download.input))
+							if isMagnetLink(link) || isTorrentURL(link) {
+								if glassButton(c, "边下边播").Tooltip("不新建下载任务，直接用内置 BT 引擎边下边播").Clicked() {
+									kind := downloadKindTorrent
+									if isMagnetLink(link) {
+										kind = downloadKindMagnet
+									}
+									a.playBTDownloadStream(kind, link, -1, strings.TrimSpace(a.download.title))
+								}
+							}
+							if glassButton(c, "打开 "+downloadRoot).Clicked() {
+								c.OpenURL("file:///" + strings.ReplaceAll(downloadRoot, `\`, "/"))
+							}
+						})
+						ui.Row(c).FillWidth().Gap(10).AlignItems(ui.End).Children(func() {
+							ui.TextInput(c, &a.download.root).Label("下载位置").
+								Placeholder(`D:\Resource`).FillWidth()
+							if glassButton(c, "应用").Clicked() {
+								a.applyDownloadRoot(a.download.root)
+							}
+						})
+						if failure != "" {
+							ui.Text(c, failure).FontSize(12.5).TextColor(p.warning).SingleLine()
+						} else if notice != "" {
+							ui.Text(c, notice).FontSize(12.5).TextColor(p.textMuted).SingleLine()
 						}
-					}
-				})
-				ui.Text(c, "识别到磁力链接、.torrent 种子链接或 PikPak 分享时会提示「边下边播 / 下载」；BT 边下边播开始后会在播放器里显示实时速度与画质建议。").
-					FontSize(12).TextColor(p.textFaint)
-			})
-
-			pikCard := ui.Column(c).FillWidth().MaxWidth(860).Padding(18).Gap(10).Radius(16)
-			applyPane(pikCard, p, p.surfaceMat)
-			pikCard.Children(func() {
-				ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, "PikPak 分享助手").FontSize(14).Bold()
-						ui.Text(c, "内置").FontSize(11).TextColor(p.accentText).Padding(3, 7).Radius(8).Background(p.accentSoft)
+						ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, "剧集保存到 "+downloadRoot+`\<剧名>\，电影直接放 `+downloadRoot+`\；直链和 .m3u8 可暂停、继续。磁力链接由幕光匣内置 BT 引擎下载整部资源；夸克、UC、阿里云盘、百度网盘、115 网盘、PikPak 分享可解析后选择文件下载或在线播放。`).
+								FontSize(12).TextColor(p.textFaint).Grow(1)
+							// 按钮文字就是显示文字，别指望 Label()——那是无障碍标签。
+							// 不足 1 MB 不报数字，省得出现"58 KB"这种让人以为按钮坏了的数。
+							cacheLabel := "清理缓存"
+							if used := a.cacheBytes(); used >= 1<<20 {
+								cacheLabel = "清理缓存 " + humanSize(used)
+							}
+							if glassButton(c, cacheLabel).
+								Tooltip("清掉边下边播留下的分片和过期日志，登录状态和观看记录不动").
+								Clicked() {
+								if freed := a.clearCachesNow(); freed > 0 {
+									a.status = "已释放 " + humanSize(freed)
+								} else {
+									a.status = "缓存已经是干净的"
+								}
+							}
+						})
+						ui.Text(c, "识别到磁力链接、.torrent 种子链接或 PikPak 分享时会提示「边下边播 / 下载」；BT 边下边播开始后会在播放器里显示实时速度与画质建议。").
+							FontSize(12).TextColor(p.textFaint)
 					})
-					ui.Text(c, a.pikPakLoginSummary()).FontSize(11.5).TextColor(p.textMuted)
+
+					pikCard := ui.Column(c).FillWidth().MaxWidth(860).Padding(18).Gap(10).Radius(16)
+					applyPane(pikCard, p, p.surfaceMat)
+					pikCard.Children(func() {
+						ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, "PikPak 分享助手").FontSize(14).Bold()
+								ui.Text(c, "内置").FontSize(11).TextColor(p.accentText).Padding(3, 7).Radius(8).Background(p.accentSoft)
+							})
+							ui.Text(c, a.pikPakLoginSummary()).FontSize(11.5).TextColor(p.textMuted)
+						})
+						ui.Text(c, "粘贴 PikPak 分享链接即可扫描目录：匿名也能取视频直链；登录后可取 100 MB 以内非媒体文件。支持在线播放、交给幕光匣下载、复制直链、导出 URL / aria2 列表和推送 aria2。").FontSize(12).TextColor(p.textMuted)
+						ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
+							if primaryButton(c, "打开 PikPak 分享助手").Clicked() {
+								a.openPikPakAssistant("")
+							}
+							if a.panUI.creds.Has(pan.ProviderPikPak) {
+								if glassButton(c, "退出 PikPak").Clicked() {
+									a.logoutPanProvider(pan.ProviderPikPak)
+								}
+							} else if glassButton(c, "登录 PikPak").Clicked() {
+								a.beginPanWebLogin(pan.ProviderPikPak, nil)
+							}
+						})
+					})
 				})
-				ui.Text(c, "粘贴 PikPak 分享链接即可扫描目录：匿名也能取视频直链；登录后可取 100 MB 以内非媒体文件。支持在线播放、交给幕光匣下载、复制直链、导出 URL / aria2 列表和推送 aria2。").FontSize(12).TextColor(p.textMuted)
-				ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
-					if primaryButton(c, "打开 PikPak 分享助手").Clicked() {
-						a.openPikPakAssistant("")
-					}
-					if a.panUI.creds.Has(pan.ProviderPikPak) {
-						if glassButton(c, "退出 PikPak").Clicked() {
-							a.logoutPanProvider(pan.ProviderPikPak)
-						}
-					} else if glassButton(c, "登录 PikPak").Clicked() {
-						a.beginPanWebLogin(pan.ProviderPikPak, nil)
-					}
-				})
+				a.downloadPanLoginPanel(c, p, stacked)
 			})
 
 			if len(tasks) == 0 {
@@ -1631,11 +1757,23 @@ func (a *app) panPickDialog(c *ui.Context) {
 
 func (a *app) downloadRow(c *ui.Context, p appPalette, task *downloadTask) {
 	a.download.mu.Lock()
-	state, name, dir, kind, openDir := task.State, task.Name, task.Dir, task.Kind, task.OpenDir
-	done, total, failure := task.Done, task.Total, task.Err
+	state, name, dir, kind, openDir, title, raw := task.State, task.Name, task.Dir, task.Kind, task.OpenDir, task.Title, task.URL
+	done, total, failure, speed, eta := task.Done, task.Total, task.Err, task.Speed, task.ETA
+	btFiles := append([]int(nil), task.BTFiles...)
 	a.download.mu.Unlock()
 
+	btStreamable := canStreamDownloadBT(kind, state)
+	completedPlayable := canPlayCompletedDownload(state, kind, name, openDir)
+	rowClickable := btStreamable || completedPlayable
 	row := ui.Column(c).FillWidth().Padding(12, 14).Gap(8).Radius(12)
+	if rowClickable {
+		row.Cursor(ui.CursorPointer).Tooltip(func() string {
+			if btStreamable {
+				return "点击卡片直接边下边播，下载任务会继续"
+			}
+			return "点击卡片播放已下载好的视频"
+		}())
+	}
 	applyInteractiveRow(row, p, 12, row.Hovered())
 	row.Children(func() {
 		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
@@ -1647,9 +1785,21 @@ func (a *app) downloadRow(c *ui.Context, p appPalette, task *downloadTask) {
 				}
 				ui.Text(c, text).FontSize(11).TextColor(p.textFaint).SingleLine()
 			})
-			ui.Text(c, downloadRowStateLabel(state, kind, total)).FontSize(12).TextColor(p.textMuted)
+			ui.Column(c).AlignItems(ui.End).Gap(2).Shrink(0).Children(func() {
+				ui.Text(c, downloadRowStateLabel(state, kind, total)).FontSize(12).TextColor(p.textMuted).SingleLine()
+				if state == downloadRunning {
+					if summary := downloadSpeedSummary(speed, eta); summary != "" {
+						ui.Text(c, summary).FontSize(11).TextColor(p.accentText).SingleLine()
+					}
+				}
+			})
 			switch state {
 			case downloadRunning, downloadQueued:
+				if btStreamable {
+					if glassButton(c, "边下边播").Tooltip("点击卡片或按钮，直接用内置 BT 引擎播放，下载任务继续").Clicked() {
+						a.playDownloadTask(kind, state, title, name, dir, openDir, btFiles, raw)
+					}
+				}
 				if glassButton(c, "暂停").Clicked() {
 					a.pauseDownload(task)
 				}
@@ -1657,6 +1807,11 @@ func (a *app) downloadRow(c *ui.Context, p appPalette, task *downloadTask) {
 					a.cancelDownload(task)
 				}
 			case downloadPaused, downloadFailed:
+				if btStreamable {
+					if glassButton(c, "边下边播").Tooltip("点击卡片或按钮，直接用内置 BT 引擎播放").Clicked() {
+						a.playDownloadTask(kind, state, title, name, dir, openDir, btFiles, raw)
+					}
+				}
 				if glassButton(c, "继续").Clicked() {
 					a.resumeDownload(task)
 				}
@@ -1664,6 +1819,11 @@ func (a *app) downloadRow(c *ui.Context, p appPalette, task *downloadTask) {
 					a.cancelDownload(task)
 				}
 			case downloadDone:
+				if completedPlayable {
+					if glassButton(c, "播放").Tooltip("播放已下载完成的视频").Clicked() {
+						a.playDownloadTask(kind, state, title, name, dir, openDir, btFiles, raw)
+					}
+				}
 				if glassButton(c, "打开目录").Clicked() {
 					target := openDir
 					if target == "" {
@@ -1697,6 +1857,180 @@ func (a *app) downloadRow(c *ui.Context, p appPalette, task *downloadTask) {
 		case isBTDownloadKind(kind) && state == downloadRunning:
 			progress.Label("正在获取种子信息并连接做种节点…")
 		}
+	})
+	if rowClickable && row.Clicked() {
+		a.playDownloadTask(kind, state, title, name, dir, openDir, btFiles, raw)
+	}
+}
+
+// canStreamDownloadBT 判断这个任务能不能从卡片直接切到内置 BT 引擎边下边播。
+// 已取消的任务不再给入口；已完成的任务走本地文件播放。
+func canStreamDownloadBT(kind, state string) bool {
+	if !isBTDownloadKind(kind) {
+		return false
+	}
+	switch state {
+	case downloadQueued, downloadRunning, downloadPaused, downloadFailed:
+		return true
+	}
+	return false
+}
+
+// canPlayCompletedDownload 判断已完成的任务卡片上是否显示「播放」按钮。
+// BT 任务完成后目录结构可能是多层，点击时再去目录里找最大的视频文件。
+func canPlayCompletedDownload(state, kind, name, openDir string) bool {
+	if state != downloadDone {
+		return false
+	}
+	if isBTDownloadKind(kind) {
+		return true
+	}
+	return isBTPlayableName(name) || (openDir != "" && isBTPlayableName(openDir))
+}
+
+// playDownloadTask 是下载任务卡片的统一播放入口：BT 任务直接交给内置 BT
+// 播放引擎边下边播（独立缓存，不影响下载页的进度继续走）；已完成的任务
+// 优先播放已经落到本地的视频文件。
+func (a *app) playDownloadTask(kind, state, title, name, dir, openDir string, btFiles []int, raw string) {
+	if state == downloadDone {
+		path := localDownloadVideoPath(dir, openDir, name)
+		if path == "" {
+			a.setNotice("这个任务的下载目录里没有找到可播放的视频文件")
+			return
+		}
+		a.openLocalFile(path)
+		return
+	}
+	if !canStreamDownloadBT(kind, state) {
+		return
+	}
+	index := -1
+	// 资源预览里只勾了一个文件时沿用这个选择；勾了多个或没勾就由 BT
+	// 引擎挑最大的视频，并把其余视频挂成播单。
+	if len(btFiles) == 1 {
+		index = btFiles[0]
+	}
+	display := strings.TrimSpace(title)
+	if display == "" {
+		display = strings.TrimSpace(name)
+	}
+	a.playBTDownloadStream(kind, raw, index, display)
+}
+
+// localDownloadVideoPath 在下载任务落盘位置里找出可播放的视频：
+// 直链 / 云盘 / 单文件种子看最终文件，BT 目录则找里面最大的视频文件。
+func localDownloadVideoPath(dir, openDir, name string) string {
+	isVideoFile := func(path string) bool {
+		if path == "" || !isBTPlayableName(path) {
+			return false
+		}
+		info, err := os.Stat(path)
+		return err == nil && !info.IsDir()
+	}
+	for _, base := range []string{openDir, dir} {
+		if base == "" || name == "" {
+			continue
+		}
+		if candidate := filepath.Join(base, name); isVideoFile(candidate) {
+			return candidate
+		}
+	}
+	if openDir != "" && (openDir != dir || (name != "" && strings.EqualFold(filepath.Base(openDir), name))) {
+		if path := largestVideoInDir(openDir); path != "" {
+			return path
+		}
+	}
+	if dir != "" && name != "" {
+		if path := largestVideoInDir(filepath.Join(dir, name)); path != "" {
+			return path
+		}
+	}
+	return ""
+}
+
+// largestVideoInDir 返回目录（或单个文件）里最大的视频文件，跳过隐藏目录。
+func largestVideoInDir(root string) string {
+	if root == "" {
+		return ""
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		return ""
+	}
+	if !info.IsDir() {
+		if isBTPlayableName(root) {
+			return root
+		}
+		return ""
+	}
+	var best string
+	var bestSize int64 = -1
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != root && strings.HasPrefix(d.Name(), ".") {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !isBTPlayableName(d.Name()) {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && info.Size() > bestSize {
+			best, bestSize = path, info.Size()
+		}
+		return nil
+	})
+	return best
+}
+
+// playBTDownloadStream 解析下载页里的磁力 / 种子并交给内置 BT 引擎边下边播。
+// 失败只在当前页面状态条提示，不会把链接弹窗盖到下载页上。
+func (a *app) playBTDownloadStream(kind, raw string, index int, displayName string) {
+	raw = cleanUserURL(strings.TrimSpace(raw))
+	if raw == "" {
+		a.setNotice("这条任务没有可用的磁力链接或种子地址")
+		return
+	}
+	if a.bt == nil {
+		a.bt = &btStreamer{}
+	}
+	label := "解析种子资源"
+	display := strings.TrimSpace(displayName)
+	if kind == downloadKindMagnet {
+		label = "解析磁力资源"
+		if display == "" {
+			display = magnetDisplayName(raw)
+		}
+	} else if display == "" {
+		display = torrentDisplayName(raw)
+	}
+	if display == "" {
+		display = "边下边播"
+	}
+	a.run(jobMagnetPlay, label, func(ctx context.Context) (jobResult, error) {
+		var (
+			res btOpenResult
+			err error
+		)
+		if kind == downloadKindMagnet {
+			res, err = a.bt.openAt(ctx, raw, index)
+		} else {
+			res, err = a.bt.openTorrentAt(ctx, raw, index)
+		}
+		if err != nil {
+			return jobResult{}, err
+		}
+		return jobResult{apply: func() {
+			a.linkOpen, a.linkErr = false, ""
+			if !a.startBTPlayback(res, raw, "边下边播", display) {
+				a.setNotice("边下边播失败：播放器没有打开这个视频")
+			}
+		}}, nil
+	}, func(err error) {
+		a.setNotice(jobError("边下边播", err))
 	})
 }
 

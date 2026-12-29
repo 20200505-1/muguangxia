@@ -369,7 +369,7 @@ func (a *app) linkPreviewDownloadSelected() {
 	} else {
 		a.startTorrentDownloadSelected(raw, title, false, selected, total)
 	}
-	a.switchTab(routeDownload)
+	a.openDownloadPage()
 }
 
 // linkPreviewDownloadAll is the fallback "直接下载全部" path; it works even
@@ -379,7 +379,7 @@ func (a *app) linkPreviewDownloadAll() {
 	a.cancelJob(jobLinkPreview)
 	a.linkOpen, a.linkErr = false, ""
 	a.submitDownload(raw, a.linkPreview.Title, false)
-	a.switchTab(routeDownload)
+	a.openDownloadPage()
 }
 
 // linkPreviewPlay starts streaming the chosen video file, or falls back to the

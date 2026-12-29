@@ -8,7 +8,7 @@ import (
 
 // appVersion 是幕光匣自己的版本号。跟上游 Xiaomu/小幕 的版本线无关：本项目是
 // 基于 MIT 许可的上游代码二次开发的自用版本，版本号从 0.1.x 重新起算。
-const appVersion = "0.1.4"
+const appVersion = "0.1.6"
 
 // githubRepo 是本项目发布「关于 / 检查更新」所指向的 GitHub 仓库（owner/repo）。
 // 换仓库只改这一处；Release 里放 update.json + 可执行文件即可被检查更新识别。

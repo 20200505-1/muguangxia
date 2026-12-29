@@ -106,6 +106,7 @@ type app struct {
 	proxy            *proxy.Proxy
 	open             func(string) (*ui.VideoPlayer, error)
 	openMPV          func(string, mpvplayer.OpenOptions) (mediaPlayer, error)
+	sniff            resolve.Sniffer
 
 	proxySession string
 	panUI        panUIState
@@ -158,14 +159,15 @@ type app struct {
 	// (in tests dispatch is nil), while cancelJob runs on the UI
 	// thread, so a slot's cancel function and generation are never
 	// touched without it.
-	jobsMu    sync.Mutex
-	jobs      [jobSlots]job
-	browser   browser
-	title     *titlePage
-	library   libraryBrowser
-	discovery discoveryBrowser
-	live      liveBrowser
-	history   historyStore
+	jobsMu         sync.Mutex
+	jobs           [jobSlots]job
+	browser        browser
+	title          *titlePage
+	library        libraryBrowser
+	discovery      discoveryBrowser
+	doubanCategory doubanCategoryBrowser
+	live           liveBrowser
+	history        historyStore
 	// shareCard 是详情页/播放器里的分享卡片弹窗（上游 v0.11.4 之后新增）。
 	// 注意跟 share（互传清单）不是一回事，别合并。
 	shareCard shareState
@@ -238,6 +240,7 @@ type app struct {
 	playbackWait      playbackWait
 	playbackStarted   bool
 	routeWalk         routeWalk
+	midRecovery       midPlaybackRecovery
 	playFailure       *episodeFailure
 	failureUI         playerFailureUIState
 	linkOpen          bool
@@ -270,10 +273,11 @@ type app struct {
 	availableUpdate string
 	update          appUpdateState
 
-	toast     toastFeedback
-	armed     armedConfirmState
-	playerOSD playerOSDState
-	skipUndo  skipUndoState
+	toast        toastFeedback
+	armed        armedConfirmState
+	playerOSD    playerOSDState
+	skipUndo     skipUndoState
+	failoverUndo failoverUndoState
 
 	playingLive       bool
 	playingDirect     bool
@@ -647,6 +651,7 @@ func (a *app) adoptPlayer(p mediaPlayer) {
 	a.autoNextPending = false
 	a.autoNextCanceled = false
 	a.skipUndo = skipUndoState{}
+	a.failoverUndo = failoverUndoState{}
 	a.playerOSD = playerOSDState{}
 	if a.muted {
 		p.SetMuted(true)
@@ -680,6 +685,7 @@ func (a *app) ensureProxy() (*proxy.Proxy, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.SetM3U8Purify(!a.preferences.M3U8PurifyOff)
 	a.proxy = p
 	return p, nil
 }

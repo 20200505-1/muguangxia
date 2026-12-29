@@ -70,10 +70,10 @@ const remotePage = `<!doctype html>
   }
   input, select {
     width: 100%; padding: 11px 12px; border-radius: 13px; border: .5px solid rgba(255, 255, 255, .16);
-    background: rgba(8, 13, 24, .42); color: var(--text); font-size: 14.5px;
+    background: rgba(30, 58, 92, .58); color: var(--text); font-size: 14.5px;
     transition: border-color .2s ease, background .2s ease;
   }
-  input:focus, select:focus { outline: none; border-color: rgba(100, 210, 255, .65); background: rgba(8, 13, 24, .58); }
+  input:focus, select:focus { outline: none; border-color: rgba(100, 210, 255, .65); background: rgba(37, 71, 107, .78); }
   label { display: block; color: var(--muted); font-size: 12.5px; margin: 10px 0 5px; }
   .msg { font-size: 12.5px; margin-top: 10px; color: var(--muted); word-break: break-all; }
   .msg.err { color: #ff9c8a; }
@@ -128,7 +128,7 @@ const remotePage = `<!doctype html>
     transition: transform .2s cubic-bezier(.2, .8, .2, 1), background .2s ease;
   }
   .hit:active { transform: scale(.985); background: rgba(255, 255, 255, .11); }
-  .hit img { width: 46px; height: 64px; border-radius: 10px; object-fit: cover; background: #16233c; flex: 0 0 auto; }
+  .hit img { width: 46px; height: 64px; border-radius: 10px; object-fit: cover; background: #1e3a5c; flex: 0 0 auto; }
   .hit .body { flex: 1 1 auto; min-width: 0; }
   .hit .name { font-size: 14.5px; font-weight: 600; word-break: break-all; }
   .hit .note { color: var(--muted); font-size: 12px; margin-top: 2px; }

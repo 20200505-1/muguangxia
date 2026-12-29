@@ -205,7 +205,7 @@ func mpvMainPlayerOptions() mpvplayer.Options {
 		Volume:            100,
 		PreventSleep:      &preventSleep,
 		PauseOnLockScreen: &pauseOnLock,
-HWDec:             hwdec,
+		HWDec:             hwdec,
 		Quality:           quality,
 		// Live HLS from third-party relays stalls whenever one segment comes back
 		// slower than its nominal duration; keep a few seconds of demuxer cache so
@@ -300,7 +300,10 @@ func (m *mpvMediaPlayer) Ended() bool {
 }
 
 func (m *mpvMediaPlayer) Ready() bool {
-	snap := m.p.Snapshot()
+	return m.readyForSnapshot(m.p.Snapshot())
+}
+
+func (m *mpvMediaPlayer) readyForSnapshot(snap mpvplayer.Snapshot) bool {
 	switch snap.State {
 	case mpvplayer.StatePlaying, mpvplayer.StatePaused, mpvplayer.StateEnded:
 		return true
@@ -309,6 +312,25 @@ func (m *mpvMediaPlayer) Ready() bool {
 	default:
 		return false
 	}
+}
+
+// Snapshot clones tracks, chapters and cache ranges. Read it once per
+// overlay frame so the clock and geometry also refer to the same sample.
+func danmakuPlayback(p mediaPlayer) (w, h int, pos time.Duration, moving, ready bool) {
+	if m, ok := p.(*mpvMediaPlayer); ok {
+		snap := m.p.Snapshot()
+		m.mu.Lock()
+		running := !m.closed && !m.paused
+		m.mu.Unlock()
+		moving = running && !snap.EOF && snap.State == mpvplayer.StatePlaying
+		ready = snap.Err == nil && m.readyForSnapshot(snap)
+		return snap.VideoWidth, snap.VideoHeight, snap.Position, moving, ready
+	}
+	if !p.Ready() || p.Err() != nil {
+		return
+	}
+	w, h = p.Size()
+	return w, h, p.Position(), p.Playing() && !p.Buffering(), true
 }
 
 func (m *mpvMediaPlayer) firstFrameReady() bool {

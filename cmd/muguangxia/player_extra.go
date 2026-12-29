@@ -1527,6 +1527,12 @@ func (a *app) morePlayerControls(c *ui.Context, p mediaPlayer) {
 				a.toggleLoop(p)
 			}
 		}
+		if a.hasEpisodes() {
+			failoverOn := a.autoFailoverEnabled()
+			if m.Item("卡顿自动换源").ID("auto-failover-toggle").Checked(failoverOn).Chosen() {
+				a.toggleAutoFailover(p)
+			}
+		}
 		sleepTrailing := "已关"
 		if badge := a.sleepTimerBadge(c.Now()); badge != "" {
 			sleepTrailing = badge

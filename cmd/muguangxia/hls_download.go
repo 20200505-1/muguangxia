@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // HLS downloads resolve the playlist, fetch its segments (decrypting AES-128
@@ -287,7 +288,44 @@ func (a *app) downloadHLSSegments(ctx context.Context, task *downloadTask, pl hl
 			done++
 		}
 	}
-	a.updateTask(task, func() { task.Done = int64(done) })
+	a.updateTask(task, func() {
+		task.Done = int64(done)
+		task.Speed = 0
+		task.ETA = 0
+	})
+	totalSegments := len(pl.Segments)
+	sessionStart := time.Now()
+	sampleAt := sessionStart
+	var sampleBytes, downloadedBytes int64
+	sessionSegments := 0
+	var speed int64
+	var progressMu sync.Mutex
+	recordSegment := func(size int64) {
+		progressMu.Lock()
+		defer progressMu.Unlock()
+		now := time.Now()
+		downloadedBytes += size
+		sessionSegments++
+		speed = smoothDownloadSpeed(speed, downloadedBytes-sampleBytes, now.Sub(sampleAt))
+		sampleAt, sampleBytes = now, downloadedBytes
+		done++
+		var eta int64
+		if remaining := totalSegments - done; remaining > 0 && sessionSegments > 0 {
+			if elapsed := now.Sub(sessionStart).Seconds(); elapsed > 0 {
+				perSegment := elapsed / float64(sessionSegments)
+				eta = int64(perSegment * float64(remaining))
+				if eta < 1 {
+					eta = 1
+				}
+			}
+		}
+		doneNow := int64(done)
+		a.updateTask(task, func() {
+			task.Done = doneNow
+			task.Speed = speed
+			task.ETA = eta
+		})
+	}
 
 	keys := &hlsKeyCache{keys: map[string][]byte{}}
 	if pl.Init != nil {
@@ -334,7 +372,7 @@ func (a *app) downloadHLSSegments(ctx context.Context, task *downloadTask, pl hl
 					errOnce.Do(func() { firstErr = err; cancel() })
 					return
 				}
-				a.updateTask(task, func() { task.Done++ })
+				recordSegment(int64(len(data)))
 			}
 		}()
 	}

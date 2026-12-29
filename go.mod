@@ -11,6 +11,7 @@ require (
 	github.com/hirochachacha/go-smb2/v2 v2.0.0-20261011164520-7f69f6587832
 	github.com/klauspost/compress v1.18.6
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	github.com/tdewolff/parse/v2 v2.8.4
 	golang.org/x/image v0.46.0
 	golang.org/x/net v0.62.0
 	golang.org/x/sys v0.49.0
@@ -118,6 +119,6 @@ require (
 
 tool github.com/egoist/mygo/cmd/mygo
 
-replace github.com/egoist/mygo => ./.forks/mygo
+replace github.com/egoist/mygo => C:\Users\admin\go\mygo-local
 
-replace github.com/arixbit/mygo-player => ./.forks/mygo-player
+replace github.com/arixbit/mygo-player => C:\Users\admin\go\mygo-player-local

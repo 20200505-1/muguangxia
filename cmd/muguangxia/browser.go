@@ -314,6 +314,7 @@ func (a *app) close() {
 	a.cancelFollowingRefresh()
 	a.stopScan(&a.library.feed)
 	a.stopScan(&a.library.search)
+	a.stopDoubanCategory()
 	a.stopDiscovery()
 	a.jobsMu.Lock()
 	for i := range a.jobs {
@@ -590,7 +591,7 @@ func (a *app) openSite(entry library.Entry) {
 			}
 		}}, nil
 	}, func(err error) {
-		a.markSiteFailed(entry.Key())
+		a.markSiteFailedWithReason(entry.Key(), siteHealthReasonOpen)
 		msg := jobError("打开站点", err)
 		b.siteErr = msg
 		a.status = msg

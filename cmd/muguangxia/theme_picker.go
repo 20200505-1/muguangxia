@@ -171,7 +171,7 @@ func (a *app) themeChoiceCard(c *ui.Context, id uiThemeID) {
 			swatch.LinearGradient(ui.LinearGradient{Angle: 152, Stops: []ui.GradientStop{
 				{Color: ui.Hex("#1f4470"), At: 0},
 				{Color: ui.Hex("#2f78b5"), At: 0.5},
-				{Color: ui.Hex("#16233c"), At: 1},
+				{Color: ui.Hex("#1e3a5c"), At: 1},
 			}})
 		default:
 			swatch.LinearGradient(darkBackdrop)

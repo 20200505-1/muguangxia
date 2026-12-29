@@ -36,6 +36,7 @@ const (
 	routeWeb
 	routeShare
 	routeSettings
+	routeDoubanCategories
 )
 
 var tabs = []struct {
@@ -227,7 +228,16 @@ func (a *app) push(kind routeKind) {
 	}
 }
 func (a *app) canGoBack() bool {
-	return len(a.nav) > 1 || a.route() == routeMedia && len(a.media.stack) > 1 || a.route() == routeSMB && len(a.smb.stack) > 1
+	return len(a.nav) > 1 || a.route() == routeDownload || a.route() == routeMedia && len(a.media.stack) > 1 || a.route() == routeSMB && len(a.smb.stack) > 1
+}
+
+// openDownloadPage 从设置、链接弹窗或资源预览进入下载页时保留来路，
+// 顶栏就能出现返回键并回到原来的页面；已经在下载页时不重复入栈。
+func (a *app) openDownloadPage() {
+	if a.route() == routeDownload {
+		return
+	}
+	a.push(routeDownload)
 }
 
 // goBack moves up one media-library folder, or leaves the current page.
@@ -242,6 +252,11 @@ func (a *app) goBack() {
 		return
 	}
 	if a.route() == routeOpenList && a.openListBack() {
+		return
+	}
+	// 下载页即使是被直接唤起的（没有来路页面），返回键也回首页。
+	if a.route() == routeDownload && len(a.nav) <= 1 {
+		a.switchTab(routeHome)
 		return
 	}
 	a.pop()
@@ -280,6 +295,8 @@ func (a *app) pop() {
 		a.closeWebDAVBrowse()
 	case routeOpenList:
 		a.closeOpenList()
+	case routeDoubanCategories:
+		a.stopDoubanCategory()
 	case routePrivateSeries:
 		a.cancelJob(jobPrivateSeries)
 		a.cancelJob(jobPlay)
@@ -332,6 +349,8 @@ func (a *app) pageTitle() string {
 	case routePrivateSeries:
 		return a.privateSearch.series.title()
 	case routeDetail:
+		return ""
+	case routeDoubanCategories:
 		return ""
 	case routeSite:
 		return a.browser.site.Label()
@@ -603,6 +622,8 @@ func (a *app) shell(c *ui.Context) {
 								a.shareView(c)
 							case routeSettings:
 								a.settingsView(c)
+							case routeDoubanCategories:
+								a.doubanCategoryView(c)
 							case routeWeb:
 								a.webView(c)
 							case routePrivateSeries:
@@ -625,6 +646,7 @@ func (a *app) shell(c *ui.Context) {
 			a.webAddDialog(c)
 			a.webRenameDialog(c)
 			a.panAuthPromptDialog(c)
+			a.panManualDialog(c)
 			a.ucTVDialog(c)
 			a.mediaServerDialog(c)
 			a.localPosterDialog(c)
@@ -2389,7 +2411,7 @@ func (a *app) linkDialog(c *ui.Context) {
 				a.linkOpen = false
 				a.linkErr = ""
 				a.submitDownload(raw, "", false)
-				a.switchTab(routeDownload)
+				a.openDownloadPage()
 			}
 			ui.Box(c).Grow(1).PassThrough()
 			if primaryButton(c, "播放").Clicked() {

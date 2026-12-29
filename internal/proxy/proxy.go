@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"zhangping/internal/httpx"
+	"zhangping/internal/m3u8clean"
 	"zhangping/internal/urljoin"
 )
 
@@ -65,6 +66,9 @@ smbOpener      SMBOpener
 	// only ever serves playback, so this is the video's throughput;
 	// counting costs nothing in the video path.
 	served atomic.Int64
+
+	// purifyM3U8 enables conservative HLS playlist ad-segment cleaning.
+	purifyM3U8 atomic.Bool
 }
 
 // countingWriter passes every body byte through to the player and
@@ -86,6 +90,21 @@ func (w countingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // BytesServed is how many media bytes this proxy has handed to players.
 func (p *Proxy) BytesServed() int64 { return p.served.Load() }
 
+// SetM3U8Purify turns conservative HLS ad-segment cleaning on or off. Changing
+// the mode invalidates cached playlists so the next playlist request reflects
+// the new setting.
+func (p *Proxy) SetM3U8Purify(on bool) {
+	if p.purifyM3U8.Swap(on) == on {
+		return
+	}
+	p.mu.Lock()
+	p.playlists = map[string]cachedPlaylist{}
+	p.mu.Unlock()
+}
+
+// M3U8Purify reports whether HLS ad-segment cleaning is enabled.
+func (p *Proxy) M3U8Purify() bool { return p.purifyM3U8.Load() }
+
 // Start listens on 127.0.0.1 and a free port.
 func Start(headers map[string]string) (*Proxy, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -101,6 +120,7 @@ func Start(headers map[string]string) (*Proxy, error) {
 		prefetchClient: newPrefetchHTTPClient(),
 		hlsPrefetch:    newHLSPrefetcher(),
 	}
+	p.purifyM3U8.Store(true)
 	checkRedirect := func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
 			return errors.New("proxy: too many redirects")
@@ -512,7 +532,13 @@ func (p *Proxy) writeRewrittenPlaylist(w http.ResponseWriter, playlistURL, cache
 		http.Error(w, "upstream returned a page instead of an HLS playlist", http.StatusBadGateway)
 		return
 	}
-	out, segments := rewriteM3U8WithSegments(string(body), playlistURL, wrap)
+	clean := string(body)
+	if p.purifyM3U8.Load() {
+		if res := m3u8clean.Clean(playlistURL, clean); res.Changed {
+			clean = res.Playlist
+		}
+	}
+	out, segments := rewriteM3U8WithSegments(clean, playlistURL, wrap)
 	p.storePlaylist(cacheKey, out, body)
 	if p.hlsPrefetch != nil && isVODMediaPlaylist(body) && len(segments) > 1 {
 		scope, _, _ := strings.Cut(cacheKey, "|")

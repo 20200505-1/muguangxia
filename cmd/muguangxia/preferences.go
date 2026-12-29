@@ -43,6 +43,7 @@ type playerPreferences struct {
 	SharePage string `json:"share_page,omitempty"`
 
 	DisableAutoLocalPoster bool `json:"disable_auto_local_poster,omitempty"`
+	DisableAutoFailover    bool `json:"disable_auto_failover,omitempty"`
 	// PinControls 记住控制条上那颗图钉：钉住就一直显示，不跟着鼠标跑。
 	PinControls bool `json:"pin_controls,omitempty"`
 
@@ -100,6 +101,10 @@ type playerPreferences struct {
 	// StartMinimized 记住「启动时最小化到托盘」：手动打开或开机启动都
 	// 先把主窗口留在托盘里，不闪一下主界面。
 	StartMinimized bool `json:"start_minimized,omitempty"`
+
+	// M3U8PurifyOff 记住「M3U8 净化」被关掉过：默认开启，播放 HLS 时自动
+	// 清理清单里的插播广告片段。存反向字段让老配置默认落在「开」上。
+	M3U8PurifyOff bool `json:"m3u8_purify_off,omitempty"`
 }
 
 func defaultPlayerPreferences() playerPreferences {
@@ -160,7 +165,9 @@ func (a *app) restorePreferences() {
 
 func (a *app) ensurePreferences() {
 	if a.preferences.Rate == 0 {
+		disableFailover := a.preferences.DisableAutoFailover
 		a.preferences = defaultPlayerPreferences()
+		a.preferences.DisableAutoFailover = disableFailover
 	}
 	a.preferences.Danmaku = a.preferences.Danmaku.normalized()
 	a.preferences.Subtitle = a.preferences.Subtitle.normalized()
@@ -181,6 +188,10 @@ func (a *app) savePreferences() error {
 		}
 	}
 	return nil
+}
+
+func (a *app) autoFailoverEnabled() bool {
+	return !a.preferences.DisableAutoFailover
 }
 
 func (a *app) applyPlayerPreferences(p mediaPlayer) {

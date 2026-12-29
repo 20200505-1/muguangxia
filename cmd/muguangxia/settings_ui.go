@@ -7,7 +7,7 @@ import (
 )
 
 // 设置页：把原来散在侧栏底部和外头的几件事收在一页里——片源、下载、打开链接、
-// 打开文件、外观，外加互传的「直连」通道。侧栏因此只剩一行「设置」。
+// 外观，外加互传的「直连」通道。侧栏因此只剩「设置」和「打开文件」。
 
 // settingsCard 是设置页上一张卡：标题 + 说明 + 内容，内容一次性画完。
 func settingsCard(c *ui.Context, p appPalette, title, hint string, body func()) {
@@ -47,22 +47,43 @@ func (a *app) settingsView(c *ui.Context) {
 		// 不带 Key 时离场那一帧会拿到已经还给池子的旧子节点，退场动画里空指针崩。
 		ui.Column(c).Key("settings-body").FillWidth().AlignItems(ui.Center).
 			Padding(0, scrollGutter, 0, 0).Gap(14).Children(func() {
-			settingsCard(c, p, "片源与内容", "片源管理、下载任务、临时打开链接和本地文件，都从这儿进。", func() {
+			settingsCard(c, p, "片源与内容", "片源管理、下载任务和临时打开链接，都从这儿进；本地视频请点侧栏底部的「打开文件」。", func() {
 				if settingsActionRow(c, p, "片源管理", "影视点播、直播源、媒体库的增删与测速", "管理片源") {
 					a.switchTab(routeSources)
 				}
 				ui.Divider(c).FillWidth()
 				if settingsActionRow(c, p, "下载", "直链、磁力与网盘分享均由幕光匣内置引擎直接下载或在线播放", "打开下载") {
-					a.switchTab(routeDownload)
+					a.openDownloadPage()
 				}
 				ui.Divider(c).FillWidth()
 				if settingsActionRow(c, p, "打开链接", "粘贴视频直链或网盘分享链接", "粘贴链接") {
 					a.openLinkDialog()
 				}
-				ui.Divider(c).FillWidth()
-				if settingsActionRow(c, p, "打开文件", "直接播本地视频 ("+openFileShortcutHint()+")", "选择文件") {
-					a.openLocalFileDialog()
-				}
+			})
+
+			settingsCard(c, p, "播放净化", "播放 HLS（M3U8）时自动清理清单里的插播广告片段，保留正片内容；检测不可靠时自动按原清单播放。", func() {
+				purify := !a.preferences.M3U8PurifyOff
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, "M3U8 净化").FontSize(13.5).Bold()
+						ui.Text(c, "清理 CUE-OUT/CUE-IN 广告段、广告标记和明显异常的插播切片；只改清单，不重编码画面，最多删除 35% 且失败自动回退。网页源里整屏静止的贴片广告仍由播放器静帧检测处理。").FontSize(11.5).TextColor(p.textFaint).Wrap()
+					})
+					if ui.Switch(c, &purify).Label("M3U8 净化").Changed() {
+						a.preferences.M3U8PurifyOff = !purify
+						if a.proxy != nil {
+							a.proxy.SetM3U8Purify(purify)
+						}
+						if err := a.savePreferences(); err != nil {
+							a.preferences.M3U8PurifyOff = purify
+							if a.proxy != nil {
+								a.proxy.SetM3U8Purify(!purify)
+							}
+							a.trayPrefErr = "保存播放净化设置失败：" + err.Error()
+						} else {
+							a.trayPrefErr = ""
+						}
+					}
+				})
 			})
 
 			settingsCard(c, p, "外观", "挑一套配色和光感档位，点了立刻生效。", func() {
