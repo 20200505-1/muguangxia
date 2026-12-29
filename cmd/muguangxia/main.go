@@ -40,6 +40,9 @@ type app struct {
 	tray        *mygo.Tray
 	trayErr     string
 	trayPrefErr string
+	// desktopIconMsg 和 desktopIconBusy 是设置页「桌面图标」卡片点创建/修复之后的状态。
+	desktopIconMsg  string
+	desktopIconBusy bool
 	// setOpenAtLogin 写/删系统登录启动项；真进程接到 mygo.App.SetOpenAtLogin，
 	// 无事件循环的测试留空并跳过真正写注册表。
 	setOpenAtLogin func(bool) error

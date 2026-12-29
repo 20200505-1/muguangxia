@@ -94,6 +94,7 @@ func (a *app) settingsView(c *ui.Context) {
 			})
 
 			a.settingsTrayCard(c, p)
+			a.settingsDesktopIconCard(c, p)
 
 			settingsCard(c, p, "本机", "文件落点。", func() {
 				if settingsActionRow(c, p, "下载目录", downloadRoot, "打开目录") {
@@ -181,7 +182,55 @@ func (a *app) settingsTrayCard(c *ui.Context, p appPalette) {
 		if a.trayPrefErr != "" {
 			ui.Text(c, a.trayPrefErr).FontSize(11.5).TextColor(p.textFaint).Wrap()
 		}
+		ui.Text(c, "提示：程序在后台运行时 Windows 会锁住 幕光匣.exe，直接在资源管理器里复制同名文件会提示被占用。手动覆盖前请先从托盘退出幕光匣；也可以到下方「检查更新 → 选择新版程序」让幕光匣自动退出、覆盖并重启。").FontSize(11.5).TextColor(p.textFaint).Wrap()
 	})
+}
+
+// settingsDesktopIconCard 提供手动创建/修复桌面图标。桌面图标可能因为
+// 移动过安装目录、旧品牌升级或系统图标缓存而丢失/变白/指向旧程序，重新
+// 生成 幕光匣.lnk 即可修复。
+func (a *app) settingsDesktopIconCard(c *ui.Context, p appPalette) {
+	settingsCard(c, p, "桌面图标", "在桌面创建「幕光匣」快捷方式；如果桌面图标丢失、仍指向旧位置或图标显示异常，点一下就会按当前运行的程序重建并刷新。", func() {
+		if settingsActionRow(c, p, "桌面快捷方式", "创建或修复桌面「幕光匣」图标，指向当前运行的程序", "创建 / 修复图标") {
+			a.createOrRepairDesktopIcon()
+		}
+		if a.desktopIconMsg != "" {
+			ui.Text(c, a.desktopIconMsg).FontSize(11.5).TextColor(p.textFaint).Wrap()
+		}
+	})
+}
+
+// repairDesktopShortcutFunc 由测试替换，避免单测真的改用户桌面。
+var repairDesktopShortcutFunc = repairCurrentDesktopShortcut
+
+func (a *app) createOrRepairDesktopIcon() {
+	if a.desktopIconBusy {
+		return
+	}
+	a.desktopIconBusy = true
+	a.desktopIconMsg = "正在创建 / 修复桌面图标…"
+	repair := repairDesktopShortcutFunc
+	finish := func(lnk string, err error) {
+		a.desktopIconBusy = false
+		if err != nil {
+			a.desktopIconMsg = err.Error()
+			return
+		}
+		if strings.TrimSpace(lnk) != "" {
+			a.desktopIconMsg = "已创建 / 修复桌面图标：" + lnk
+			return
+		}
+		a.desktopIconMsg = "已创建 / 修复桌面图标「幕光匣」，指向当前程序。"
+	}
+	if a.dispatch == nil {
+		lnk, err := repair()
+		finish(lnk, err)
+		return
+	}
+	go func() {
+		lnk, err := repair()
+		a.dispatch(func() { finish(lnk, err) })
+	}()
 }
 
 // settingsShareCardLink 是分享卡片二维码的落点：网盘分享来的片子自动用那条分享

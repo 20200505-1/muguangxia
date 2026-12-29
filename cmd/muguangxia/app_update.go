@@ -76,11 +76,36 @@ func updateManifestURL() string {
 	return "https://github.com/" + githubRepo + "/releases/latest/download/update.json"
 }
 
-func releaseAssetURL(version, name string) string {
+func releaseAssetURLs(version, name string) []string {
 	if updateBaseOverride != "" {
-		return strings.TrimRight(updateBaseOverride, "/") + "/" + name
+		return []string{strings.TrimRight(updateBaseOverride, "/") + "/" + name}
 	}
-	return "https://github.com/" + githubRepo + "/releases/download/v" + strings.TrimPrefix(version, "v") + "/" + name
+	tag := "v" + strings.TrimPrefix(version, "v")
+	return []string{
+		"https://gitee.com/" + giteeRepo + "/releases/download/" + tag + "/" + name,
+		"https://github.com/" + githubRepo + "/releases/download/" + tag + "/" + name,
+	}
+}
+
+func releaseAssetURL(version, name string) string {
+	if urls := releaseAssetURLs(version, name); len(urls) > 0 {
+		return urls[0]
+	}
+	return ""
+}
+
+// releaseAssetURLList 只给测试替换，用来验证主源失败后是否自动换备用源。
+var releaseAssetURLList = releaseAssetURLs
+
+func updateSourceLabel(rawURL string) string {
+	switch {
+	case strings.Contains(rawURL, "gitee.com"):
+		return "Gitee"
+	case strings.Contains(rawURL, "github.com"):
+		return "GitHub"
+	default:
+		return ""
+	}
 }
 
 // versionNewer 比较两段点分版本号：latest 比 current 新返回 true。
@@ -299,6 +324,87 @@ func downloadUpdateFile(ctx context.Context, client *http.Client, url, dest stri
 	return nil
 }
 
+// downloadUpdateFileFromSources 依次尝试 Gitee、GitHub 等下载地址，任一成功
+// 即返回；全部失败时把各源的原因汇总给用户。onSource 用于让界面显示当前
+// 正在使用哪个下载源（例如「Gitee」）。
+func downloadUpdateFileFromSources(ctx context.Context, client *http.Client, version string, want releaseFile, dest string, onProgress func(int64), onSource func(string)) error {
+	urls := releaseAssetURLList(version, want.remoteName())
+	if len(urls) == 0 {
+		return errors.New("没有可用的更新下载地址")
+	}
+	var errs []string
+	for _, rawURL := range urls {
+		label := updateSourceLabel(rawURL)
+		if onSource != nil {
+			onSource(label)
+		}
+		err := downloadUpdateFile(ctx, client, rawURL, dest, want, onProgress)
+		if err == nil {
+			return nil
+		}
+		_ = os.Remove(dest)
+		if ctx.Err() != nil {
+			return err
+		}
+		msg := updateErrorMessage(err)
+		if label != "" {
+			msg = label + "：" + msg
+		}
+		errs = append(errs, msg)
+	}
+	if len(errs) == 1 {
+		return errors.New(errs[0])
+	}
+	return fmt.Errorf("下载 %s 失败：%s", want.Name, strings.Join(errs, "；"))
+}
+
+// formatUpdateSpeed 把字节/秒格式化成下载速度。界面统一用 MB/s、KB/s。
+func formatUpdateSpeed(bytesPerSec int64) string {
+	if bytesPerSec <= 0 {
+		return "0 B/s"
+	}
+	switch {
+	case bytesPerSec >= 1<<20:
+		return fmt.Sprintf("%.2f MB/s", float64(bytesPerSec)/(1<<20))
+	case bytesPerSec >= 1<<10:
+		return fmt.Sprintf("%.1f KB/s", float64(bytesPerSec)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B/s", bytesPerSec)
+	}
+}
+
+// formatUpdateDuration 把时长格式化成 01:23 或 1:02:03。
+func formatUpdateDuration(d time.Duration) string {
+	total := int64(d / time.Second)
+	if total < 0 {
+		total = 0
+	}
+	h := total / 3600
+	m := (total % 3600) / 60
+	s := total % 60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%02d:%02d", m, s)
+}
+
+// formatUpdateProgress 生成更新下载状态文字，包含进度、速度、已用时间与预计剩余时间。
+func formatUpdateProgress(name, source string, progress float64, speed int64, elapsed, remaining time.Duration) string {
+	if progress < 0 {
+		progress = 0
+	}
+	if progress > 1 {
+		progress = 1
+	}
+	prefix := "正在下载 " + name
+	if source != "" {
+		prefix += "（" + source + "）"
+	}
+	return fmt.Sprintf("%s… %d%% · %s · 已用 %s · 剩余 %s",
+		prefix, int(progress*100+0.5), formatUpdateSpeed(speed),
+		formatUpdateDuration(elapsed), formatUpdateDuration(remaining))
+}
+
 // writeApplyScript 写覆盖用的批处理：等当前进程（pid）退出后，把下好的临时
 // 文件逐个复制回安装目录。带参数 restart 时复制完立即重启软件；不带动参时
 // 只覆盖文件，下次启动就是新版本（供自动更新在退出时静默安装）。脚本只碰
@@ -340,9 +446,16 @@ type appUpdateState struct {
 	err      string
 	status   string
 	progress float64
-	ready    bool
-	script   string
-	exePath  string
+	// 下载中的实时统计：已下载/总字节、平均速度、已用与预计剩余时间、当前源。
+	downloaded int64
+	total      int64
+	speed      int64
+	elapsed    time.Duration
+	remaining  time.Duration
+	source     string
+	ready      bool
+	script     string
+	exePath    string
 	// auto 表示这一轮是自动更新发起的：下载完不强制打断使用，退出时
 	// 静默覆盖安装；applying 防止「重启并更新」和退出安装重复启动脚本。
 	auto     bool
@@ -469,6 +582,12 @@ func (a *app) startUpdateDownloadMode(auto bool) {
 	st.err = ""
 	st.status = "正在准备更新…"
 	st.progress = 0
+	st.downloaded = 0
+	st.total = 0
+	st.speed = 0
+	st.elapsed = 0
+	st.remaining = 0
+	st.source = ""
 	client := updateHTTPClient
 	tmpDir := filepath.Join(os.TempDir(), "muguangxia-update-"+strings.TrimPrefix(m.Version, "v"))
 	go func() {
@@ -488,25 +607,53 @@ func (a *app) startUpdateDownloadMode(auto bool) {
 			total += f.Size
 		}
 		var done int64
+		started := time.Now()
+		lastPost := time.Time{}
 		for _, f := range needed {
+			fileName := f.Name
 			a.postUpdate(func() {
-				st.status = "正在下载 " + f.Name + "…"
+				st.status = "正在下载 " + fileName + "…"
 			})
 			base := done
-			url := releaseAssetURL(m.Version, f.remoteName())
 			dest := filepath.Join(tmpDir, f.Name)
-			err := downloadUpdateFile(ctx, client, url, dest, f, func(n int64) {
+			currentSource := ""
+			err := downloadUpdateFileFromSources(ctx, client, m.Version, f, dest, func(n int64) {
 				if total <= 0 {
 					return
 				}
-				p := float64(base+n) / float64(total)
-				if p > 1 {
-					p = 1
+				current := base + n
+				if current > total {
+					current = total
 				}
-				// 进度每变 2% 才回主线程一次，别让下载把 UI 线程喂饱。
-				if p-st.progress >= 0.02 || p >= 1 {
-					a.postUpdate(func() { st.progress = p })
+				p := float64(current) / float64(total)
+				now := time.Now()
+				if p < 1 && !lastPost.IsZero() && now.Sub(lastPost) < 300*time.Millisecond {
+					return
 				}
+				elapsed := now.Sub(started)
+				secs := elapsed.Seconds()
+				if secs < 0.001 {
+					secs = 0.001
+				}
+				speed := int64(float64(current) / secs)
+				var remaining time.Duration
+				if speed > 0 && current < total {
+					remaining = time.Duration(float64(total-current) / float64(speed) * float64(time.Second))
+				}
+				lastPost = now
+				status := formatUpdateProgress(fileName, currentSource, p, speed, elapsed, remaining)
+				a.postUpdate(func() {
+					st.progress = p
+					st.downloaded = current
+					st.total = total
+					st.speed = speed
+					st.elapsed = elapsed
+					st.remaining = remaining
+					st.source = currentSource
+					st.status = status
+				})
+			}, func(source string) {
+				currentSource = source
 			})
 			if err != nil {
 				a.postUpdate(func() {
@@ -532,6 +679,7 @@ func (a *app) startUpdateDownloadMode(auto bool) {
 			st.script = script
 			st.exePath = exe
 			st.progress = 1
+			st.remaining = 0
 			st.ready = true
 			if st.auto && !a.preferences.AutoUpdateOff {
 				st.status = "已自动下载并校验 " + m.Version + "，退出软件时会自动覆盖安装；也可点「重启并更新」。"
@@ -637,9 +785,15 @@ func (a *app) settingsUpdateCard(c *ui.Context, p appPalette) {
 					st.status = "已跳过 " + st.latest + "，下次仍可重新检查"
 					a.availableUpdate = ""
 				}
+				if glassButton(c, "打开官网").Clicked() {
+					c.OpenURL(officialSiteURL)
+				}
 			default:
 				if glassButton(c, "检查更新").Clicked() {
 					a.startUpdateCheck()
+				}
+				if glassButton(c, "打开官网").Clicked() {
+					c.OpenURL(officialSiteURL)
 				}
 			}
 		})
@@ -650,6 +804,20 @@ func (a *app) settingsUpdateCard(c *ui.Context, p appPalette) {
 			ui.Column(c).FillWidth().Gap(4).Padding(10, 12).Radius(10).Background(p.surfaceSubtle).Children(func() {
 				ui.Text(c, "更新说明").FontSize(12).Bold().TextColor(p.textMuted)
 				ui.Text(c, st.notes).FontSize(12).TextColor(p.textMuted).Wrap()
+			})
+		}
+		if runtime.GOOS == "windows" {
+			ui.Divider(c).FillWidth()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
+				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Text(c, "手动替换程序").FontSize(13.5).Bold()
+					ui.Text(c, "已下载新版 幕光匣.exe？运行中直接复制会提示文件被占用；点右边选择它，幕光匣会自动退出、覆盖并重启，直播源、影视源和设置都不会丢。请选择主程序 幕光匣.exe（不是安装包）。").FontSize(11.5).TextColor(p.textFaint).Wrap()
+				})
+				if st.busy || st.applying {
+					glassButton(c, "请稍候…").Disabled(true)
+				} else if glassButton(c, "选择新版程序").Clicked() {
+					a.chooseReplacementProgram()
+				}
 			})
 		}
 	})

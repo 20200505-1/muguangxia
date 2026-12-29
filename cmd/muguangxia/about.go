@@ -8,11 +8,22 @@ import (
 
 // appVersion 是幕光匣自己的版本号。跟上游 Xiaomu/小幕 的版本线无关：本项目是
 // 基于 MIT 许可的上游代码二次开发的自用版本，版本号从 0.1.x 重新起算。
-const appVersion = "0.1.6"
+const appVersion = "0.1.7"
 
 // githubRepo 是本项目发布「关于 / 检查更新」所指向的 GitHub 仓库（owner/repo）。
 // 换仓库只改这一处；Release 里放 update.json + 可执行文件即可被检查更新识别。
 const githubRepo = "20200505-1/muguangxia"
+
+// giteeRepo 是同步发布仓库；国内下载更新包优先走 Gitee，GitHub 作为备用源。
+const giteeRepo = "MrZhaoik/muguangxia"
+
+// officialSiteURL 是幕光匣官网（GitHub Pages），软件内「打开官网」按钮指向这里。
+const officialSiteURL = "https://20200505-1.github.io/muguangxia/"
+
+// giteeReleasePage 是 Gitee 的 Release 列表页。
+func giteeReleasePage() string {
+	return "https://gitee.com/" + giteeRepo + "/releases"
+}
 
 // githubReleasePage 是「关于」里显示的项目主页。
 func githubReleasePage() string {
@@ -66,6 +77,16 @@ var aboutAdvantages = []string{
 // settingsAboutCard 是设置页的「关于」卡片。
 func (a *app) settingsAboutCard(c *ui.Context, p appPalette) {
 	settingsCard(c, p, "关于", "幕光匣 "+appVersion+" · 主要供自己和身边的朋友自用。", func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, "幕光匣官网").FontSize(13.5).Bold()
+				ui.Text(c, officialSiteURL).FontSize(11.5).TextColor(p.textFaint).SingleLine()
+			})
+			if glassButton(c, "打开官网").Clicked() {
+				c.OpenURL(officialSiteURL)
+			}
+		})
+		ui.Divider(c).FillWidth()
 		ui.Column(c).FillWidth().Gap(6).Children(func() {
 			ui.Text(c, "引用方案与来源").FontSize(13).Bold()
 			for _, cr := range aboutCredits {
@@ -104,7 +125,7 @@ func (a *app) settingsAboutCard(c *ui.Context, p appPalette) {
 
 // aboutText 给测试用：关于卡片应出现的几段关键文字拼成一串。
 func aboutText() string {
-	parts := []string{appVersion, githubRepo, languageMix, aboutLicenseLine, panPrivacyNotice}
+	parts := []string{appVersion, githubRepo, officialSiteURL, languageMix, aboutLicenseLine, panPrivacyNotice}
 	for _, cr := range aboutCredits {
 		parts = append(parts, cr.name)
 	}

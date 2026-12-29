@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>幕光匣 Muguangxia — 原生多源桌面播放器</title>
-<meta name="description" content="幕光匣是一款原生桌面多源播放器：直播、TVBox 影视、本地与私有媒体库、手机遥控和同网互传放进同一个窗口。当前版本 0.1.6，免费开源 MIT，不内置任何片源与网址。">
+<meta name="description" content="幕光匣是一款原生桌面多源播放器：直播、TVBox 影视、本地与私有媒体库、手机遥控和同网互传放进同一个窗口。当前版本 0.1.7，免费开源 MIT，不内置任何片源与网址。">
 <meta name="theme-color" content="#0d1428">
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="stylesheet" href="assets/style.css">
@@ -40,7 +40,7 @@
       <span class="grid-mask"></span>
     </div>
     <div class="wrap hero-inner">
-      <p class="hero-badge hero-anim" style="--delay:.02s"><span class="pulse-dot"></span>v0.1.6 已发布 · Windows 10 / 11 x64</p>
+      <p class="hero-badge hero-anim" style="--delay:.02s"><span class="pulse-dot"></span>v0.1.7 · Windows 10 / 11 x64</p>
       <div class="hero-icon-wrap hero-anim" style="--delay:.08s">
         <span class="hero-ring" aria-hidden="true"></span>
         <img class="hero-icon" src="assets/icon.svg" alt="幕光匣图标" width="96" height="96">
@@ -49,9 +49,13 @@
       <p class="tagline hero-anim" style="--delay:.20s">一个入口，聚合你自己的所有片源。</p>
       <p class="lede hero-anim" style="--delay:.26s">原生桌面播放器：直播频道、TVBox 影视、本地视频与自己的 Emby / Jellyfin，都在一个窗口里。导入自备的直播列表和影视配置，跨站搜索、选集、自动换线；也可以用手机扫码遥控电脑开播。</p>
       <div class="cta hero-anim" style="--delay:.32s">
-        <a class="btn btn-primary" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">
+        <a class="btn btn-primary" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.7/muguangxia-setup-0.1.7-amd64.exe" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
-          下载 Windows 安装包
+          从 Gitee 下载安装包
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+          GitHub 备用下载
         </a>
         <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-5 6 5 6"/><path d="M16 6l5 6-5 6"/><path d="M13.5 4l-3 16"/></svg>
@@ -494,7 +498,7 @@
 
         <figure class="shot-card reveal">
           <button class="shot-btn" type="button" data-full="screenshots/muguangxia-about.webp" data-caption="关于与更新：当前版本、引用来源、优势说明与检查更新">
-            <img src="screenshots/muguangxia-about.webp" alt="设置页关于与更新区域，展示当前版本 0.1.6、检查更新、引用来源与优势说明" width="1250" height="980" loading="lazy">
+            <img src="screenshots/muguangxia-about.webp" alt="设置页关于与更新区域，展示当前版本、检查更新、引用来源与优势说明" width="1250" height="980" loading="lazy">
             <span class="shot-zoom" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg>
             </span>
@@ -514,22 +518,23 @@
           <p class="eyebrow">DOWNLOAD</p>
           <h2 id="install-title">下载与安装</h2>
         </div>
-        <p class="section-intro">当前版本 <strong>v0.1.6</strong>，面向 Windows 10 / 11 x64。安装包与更新清单只发布在 GitHub Releases；安装和升级都是覆盖方式，用户数据保持不变。</p>
+        <p class="section-intro">当前版本 <strong>v0.1.7</strong>，面向 Windows 10 / 11 x64。安装包与更新清单同步发布在 Gitee Releases 与 GitHub Releases（国内优先 Gitee，下载更快更稳）；安装和升级都是覆盖方式，用户数据保持不变。</p>
       </div>
 
       <div class="install-grid" data-stagger>
         <div class="platform-card reveal">
           <div class="card-top">
             <span class="platform-tag">Windows</span>
-            <span class="platform-ver">v0.1.6</span>
+            <span class="platform-ver">v0.1.7</span>
           </div>
           <h3>Windows 10 / 11 x64</h3>
-          <p class="platform-meta">安装包 <code>muguangxia-setup-0.1.6-amd64.exe</code>，内含 <code>mpv-2.dll</code> 与运行所需组件，按提示完成安装即可。</p>
-          <p><a class="btn btn-primary btn-sm" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">下载 Windows 安装包</a></p>
+          <p class="platform-meta">安装包 <code>muguangxia-setup-0.1.7-amd64.exe</code>，内含 <code>mpv-2.dll</code> 与运行所需组件，按提示完成安装即可。</p>
+          <p><a class="btn btn-primary btn-sm" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.7/muguangxia-setup-0.1.7-amd64.exe" target="_blank" rel="noopener">从 Gitee 下载安装包</a>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">GitHub 备用下载</a></p>
           <ol class="steps">
             <li>
               <h4>运行安装包</h4>
-              <p>从 GitHub Releases 下载安装包并运行，按提示完成安装；默认装到当前用户目录，无需管理员权限。安装位置和主要文件在后续升级时保持不变。</p>
+              <p>从 Gitee Releases（国内推荐）或 GitHub Releases 下载安装包并运行，按提示完成安装；默认装到当前用户目录，无需管理员权限。安装位置和主要文件在后续升级时保持不变。</p>
             </li>
             <li>
               <h4>首次打开提示</h4>
@@ -548,8 +553,9 @@
             <span class="platform-ver">自动更新默认开启</span>
           </div>
           <h3>覆盖更新与数据保留</h3>
-          <p class="platform-meta">设置页「检查更新」带「自动更新」开关：启动时自动检查并后台下载，退出软件时静默覆盖安装，下次打开就是新版本。</p>
-          <p><a class="btn btn-ghost btn-sm" href="https://github.com/20200505-1/muguangxia/releases" target="_blank" rel="noopener">查看全部更新记录</a></p>
+          <p class="platform-meta">设置页「检查更新」带「自动更新」开关：启动时自动检查并后台下载（优先 Gitee 源，失败自动切换 GitHub），界面实时显示进度、下载速度、已用时间与预计剩余时间；退出软件时静默覆盖安装，下次打开就是新版本。</p>
+          <p><a class="btn btn-ghost btn-sm" href="https://gitee.com/MrZhaoik/muguangxia/releases" target="_blank" rel="noopener">Gitee 更新记录</a>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/20200505-1/muguangxia/releases" target="_blank" rel="noopener">GitHub 更新记录</a></p>
           <ol class="steps">
             <li>
               <h4>自动检查并安装</h4>
@@ -618,8 +624,8 @@
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg>
         </span>
         <div>
-          <strong>v0.1.6 更新亮点</strong>
-          <p>点播中途卡顿或出错时先刷新当前线路，5 秒后自动切换备用源，可立即切换、取消或撤回原源；站点按 5 分钟 / 30 分钟 / 2 小时 / 24 小时阶梯冷却，连续 4 部影片播放失败才隐藏，片源管理「失效」页可查看原因、剩余冷却并单个或全部恢复；弹幕电影全名只搜到周边视频时自动缩短关键词补查正片；HLS 播放默认清理 M3U8 插播广告。</p>
+          <strong>v0.1.7 更新亮点</strong>
+          <p>设置页新增「桌面图标」创建 / 修复入口；「检查更新」新增「选择新版程序」，选中下载好的新版 幕光匣.exe 后自动退出、覆盖并重启；更新下载时实时显示进度、下载速度、已用时间与预计剩余时间，优先使用 Gitee 源、失败自动切换 GitHub；「关于」页新增「打开官网」按钮；原有片源、设置与播放历史保持不变。</p>
         </div>
       </div>
       <div class="start-note reveal">
@@ -722,12 +728,12 @@
           <img src="assets/icon.svg" alt="" width="56" height="56">
           <div>
             <h2>一个入口，<br class="cta-break">聚合你自己的所有片源。</h2>
-            <p>幕光匣 v0.1.6 · Windows 10 / 11 x64 · 免费开源 MIT</p>
+            <p>幕光匣 v0.1.7 · Windows 10 / 11 x64 · 免费开源 MIT</p>
           </div>
         </div>
         <div class="cta-actions">
-          <a class="btn btn-primary" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">下载最新版</a>
-          <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">GitHub 仓库</a>
+          <a class="btn btn-primary" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.7/muguangxia-setup-0.1.7-amd64.exe" target="_blank" rel="noopener">从 Gitee 下载最新版</a>
+          <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">GitHub 备用下载</a>
         </div>
       </div>
     </div>
@@ -791,3 +797,4 @@
 <script src="assets/app.js" defer></script>
 </body>
 </html>
+

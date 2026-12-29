@@ -165,7 +165,7 @@ func rewriteSourcePaths(dir string) {
 	liveURI := fileURI(filepath.Join(dir, "channels.m3u"))
 	pairs := map[string]string{
 		"zhangping-sources.json": srcURI,
-		"channels.m3u":        liveURI,
+		"channels.m3u":           liveURI,
 	}
 	re := regexp.MustCompile(`file:/{2,3}[^"\\]*?(zhangping-sources\.json|channels\.m3u)`)
 	for _, name := range []string{"source.json", "source-config.json", "source-live.json"} {
@@ -196,21 +196,4 @@ func fileURI(p string) string {
 	}
 	u := url.URL{Scheme: "file", Path: slash}
 	return u.String()
-}
-
-// ensureDesktopShortcut creates (or refreshes) 幕光匣.lnk on the desktop so the
-// portable folder behaves like an installed app.
-func ensureDesktopShortcut(exe, appDir string) {
-	script := `$d=(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders').Desktop;` +
-		`$d=[Environment]::ExpandEnvironmentVariables($d);` +
-		`$ws=New-Object -ComObject WScript.Shell;` +
-		`$l=$ws.CreateShortcut((Join-Path $d '幕光匣.lnk'));` +
-		`$l.TargetPath='` + strings.ReplaceAll(exe, "'", "''") + `';` +
-		`$l.WorkingDirectory='` + strings.ReplaceAll(appDir, "'", "''") + `';` +
-		`$l.IconLocation='` + strings.ReplaceAll(exe, "'", "''") + `,0';` +
-		`$l.Save();` +
-		`foreach($n in @('掌屏.lnk','幕汐.lnk')){ $old=Join-Path $d $n; if(Test-Path -LiteralPath $old){Remove-Item -LiteralPath $old -Force} }`
-	cmd := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	_ = cmd.Run()
 }
