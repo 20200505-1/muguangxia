@@ -228,6 +228,7 @@ type app struct {
 	sourcesTab        int
 	sourcesSiteFilter int
 	speedTest         sourceSpeedTest
+	netSpeed          netSpeedState
 	sourceMemory      sourceMemoryStore
 	sourceAttempt     sourcePlaybackAttempt
 	seriesSkips       seriesSkipStore

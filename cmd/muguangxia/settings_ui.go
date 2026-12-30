@@ -96,6 +96,12 @@ func (a *app) settingsView(c *ui.Context) {
 			a.settingsTrayCard(c, p)
 			a.settingsDesktopIconCard(c, p)
 
+			settingsCard(c, p, "网络工具", "查看当前网络质量：延迟、抖动、下载和上传速度，结果只保存在本机。", func() {
+				if settingsActionRow(c, p, "网络测速", "参考全球网测流程：延迟/抖动 → 多线程下载 → 多线程上传，带实时曲线与测速记录", "打开测速") {
+					a.openNetSpeed()
+				}
+			})
+
 			settingsCard(c, p, "本机", "文件落点。", func() {
 				if settingsActionRow(c, p, "下载目录", downloadRoot, "打开目录") {
 					if dir := strings.TrimSpace(downloadRoot); dir != "" {

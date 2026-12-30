@@ -37,6 +37,7 @@ const (
 	routeShare
 	routeSettings
 	routeDoubanCategories
+	routeNetSpeed
 )
 
 var tabs = []struct {
@@ -297,6 +298,8 @@ func (a *app) pop() {
 		a.closeOpenList()
 	case routeDoubanCategories:
 		a.stopDoubanCategory()
+	case routeNetSpeed:
+		a.leaveNetSpeed()
 	case routePrivateSeries:
 		a.cancelJob(jobPrivateSeries)
 		a.cancelJob(jobPlay)
@@ -375,6 +378,8 @@ func (a *app) pageTitle() string {
 		return "片源管理"
 	case routeSettings:
 		return "设置"
+	case routeNetSpeed:
+		return "网络测速"
 	case routeShare:
 		return "局域网互传"
 	case routeWeb:
@@ -622,6 +627,8 @@ func (a *app) shell(c *ui.Context) {
 								a.shareView(c)
 							case routeSettings:
 								a.settingsView(c)
+							case routeNetSpeed:
+								a.netSpeedView(c)
 							case routeDoubanCategories:
 								a.doubanCategoryView(c)
 							case routeWeb:
