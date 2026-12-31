@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>幕光匣 Muguangxia — 原生多源桌面播放器</title>
-<meta name="description" content="幕光匣是一款原生桌面多源播放器：直播、TVBox 影视、本地与私有媒体库、手机遥控和同网互传放进同一个窗口。当前版本 0.1.10，免费开源 MIT，不内置任何片源与网址。">
+<meta name="description" content="幕光匣是一款原生桌面多源播放器：直播、TVBox 影视、本地与私有媒体库、手机遥控和同网互传放进同一个窗口。桌面版 0.1.10、安卓手机版 0.7.0，免费开源 MIT，不内置任何片源与网址。">
 <meta name="theme-color" content="#0d1428">
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="stylesheet" href="assets/style.css">
@@ -40,14 +40,14 @@
       <span class="grid-mask"></span>
     </div>
     <div class="wrap hero-inner">
-      <p class="hero-badge hero-anim" style="--delay:.02s"><span class="pulse-dot"></span>v0.1.10 · Windows 10 / 11 x64</p>
+      <p class="hero-badge hero-anim" style="--delay:.02s"><span class="pulse-dot"></span>桌面版 v0.1.10 · 安卓手机版 v0.7.0</p>
       <div class="hero-icon-wrap hero-anim" style="--delay:.08s">
         <span class="hero-ring" aria-hidden="true"></span>
         <img class="hero-icon" src="assets/icon.svg" alt="幕光匣图标" width="96" height="96">
       </div>
       <h1 id="hero-title" class="hero-anim" style="--delay:.14s">幕光匣 <span class="latin">Muguangxia</span></h1>
       <p class="tagline hero-anim" style="--delay:.20s">一个入口，聚合你自己的所有片源。</p>
-      <p class="lede hero-anim" style="--delay:.26s">原生桌面播放器：直播频道、TVBox 影视、本地视频与自己的 Emby / Jellyfin，都在一个窗口里。导入自备的直播列表和影视配置，跨站搜索、选集、自动换线；也可以用手机扫码遥控电脑开播。</p>
+      <p class="lede hero-anim" style="--delay:.26s">原生桌面播放器：直播频道、TVBox 影视、本地视频与自己的 Emby / Jellyfin，都在一个窗口里。导入自备的直播列表和影视配置，跨站搜索、选集、自动换线；也可以用手机扫码遥控电脑开播。安卓手机版 0.7.0 可脱离电脑独立使用，手机与平板自适应布局。</p>
       <div class="cta hero-anim" style="--delay:.32s">
         <a class="btn btn-primary" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.10/muguangxia-setup-0.1.10-amd64.exe" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
@@ -57,13 +57,17 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
           GitHub 备用下载
         </a>
+        <a class="btn btn-ghost" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.10/muguangxia-android-0.7.0.apk" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+          下载安卓手机版 0.7.0
+        </a>
         <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia" target="_blank" rel="noopener">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6l-5 6 5 6"/><path d="M16 6l5 6-5 6"/><path d="M13.5 4l-3 16"/></svg>
           查看源码
         </a>
         <a class="btn btn-ghost" href="#features">了解功能</a>
       </div>
-      <p class="meta hero-anim" style="--delay:.38s">Windows 10 / 11 x64 · 自动更新 · 三套主题 · 免费开源 MIT</p>
+      <p class="meta hero-anim" style="--delay:.38s">Windows 10 / 11 x64 · 安卓手机版 0.7.0（arm64-v8a）· 自动更新 · 三套主题 · 免费开源 MIT</p>
 
       <div class="hero-stage hero-anim" id="heroStage" style="--delay:.44s">
         <figure class="hero-shot" id="heroShot">
@@ -528,7 +532,7 @@
           <p class="eyebrow">DOWNLOAD</p>
           <h2 id="install-title">下载与安装</h2>
         </div>
-        <p class="section-intro">当前版本 <strong>v0.1.10</strong>，面向 Windows 10 / 11 x64。安装包与更新清单同步发布在 Gitee Releases 与 GitHub Releases（国内优先 Gitee，下载更快更稳）；安装和升级都是覆盖方式，用户数据保持不变。</p>
+        <p class="section-intro">当前桌面版 <strong>v0.1.10</strong>（Windows 10 / 11 x64），安卓手机版 <strong>v0.7.0</strong>（Android 7.0+，arm64-v8a）。两端的安装包与更新清单同步发布在 Gitee Releases 与 GitHub Releases（国内优先 Gitee，下载更快更稳）；安装和升级都是覆盖方式，用户数据保持不变。</p>
       </div>
 
       <div class="install-grid" data-stagger>
@@ -627,6 +631,31 @@
             </li>
           </ol>
         </div>
+
+        <div class="platform-card reveal" style="grid-column: 1 / -1">
+          <div class="card-top">
+            <span class="platform-tag">Android</span>
+            <span class="platform-ver">v0.7.0</span>
+          </div>
+          <h3>安卓手机版 0.7.0</h3>
+          <p class="platform-meta">安装包 <code>muguangxia-android-0.7.0.apk</code>（约 13.8 MB，<code>arm64-v8a</code>，Android 7.0 及以上），可直接覆盖安装旧版本，数据原样保留。</p>
+          <p><a class="btn btn-primary btn-sm" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.10/muguangxia-android-0.7.0.apk" target="_blank" rel="noopener">从 Gitee 下载 APK</a>
+            <a class="btn btn-ghost btn-sm" href="https://github.com/20200505-1/muguangxia/releases/download/v0.1.10/muguangxia-android-0.7.0.apk" target="_blank" rel="noopener">GitHub 备用下载</a></p>
+          <ol class="steps">
+            <li>
+              <h4>脱离电脑独立使用</h4>
+              <p>网盘登录与分享解析、磁力与 BT 下载、边下边播、影视源、直播源和本机互传都在手机本机完成；不连接电脑也能正常搜片、选集和投屏。</p>
+            </li>
+            <li>
+              <h4>手机 / 平板自适应布局</h4>
+              <p>界面布局参考 Marco Movie、动效交互对标 LxMine：竖屏使用底部导航，横屏与平板自动切换左侧栏、详情左右双栏、直播与搜索多列网格；旋转屏幕或改变窗口大小时同步重排并保留当前页面。</p>
+            </li>
+            <li>
+              <h4>0.7.0 新功能</h4>
+              <p>JAR 爬虫本机代理与请求头透传、JAR 缓存统计与清理；快源竞速与延迟排序、拼音搜索（如 <code>qyn</code> → 庆余年）；配置备份与同步；片头片尾跳过记忆与下一集预加载。</p>
+            </li>
+          </ol>
+        </div>
       </div>
 
       <div class="start-note reveal">
@@ -636,6 +665,15 @@
         <div>
           <strong>v0.1.10 更新亮点</strong>
           <p>网络测速全新改版：接入中国信通院「全球网测」官方节点，先探测候选节点再按 TCP 与会话响应综合择优，自动选择最快节点；页面新增下载 / 上传 / 延迟 / 抖动 / 丢包五维评级卡、独立渐变走势图、传输耗时估算与网络指南；测速记录使用 AES-256-GCM 加密保存，不保存出口 IP。另有 M3U8 插播广告净化、桌面图标创建 / 修复、更新下载速度与剩余时间显示、「打开官网」按钮等改进；原有片源、设置与播放历史保持不变。</p>
+        </div>
+      </div>
+      <div class="start-note reveal">
+        <span class="start-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>
+        </span>
+        <div>
+          <strong>幕光匣手机版 0.7.0 更新亮点</strong>
+          <p>界面布局参考 Marco Movie，动效与交互手感对标 LxMine：按窗口宽度自动区分手机、宽屏与超宽屏，平板旋转或分屏变化时同步重排并保留当前页面与搜索关键词；新增 JAR 爬虫本机代理与请求头透传（兼容 header 字符串写法，修复 CDN 403）、JAR 缓存统计与清理；搜索支持快源竞速与延迟排序、本机缓存片名拼音搜索；设置页新增配置备份导出 / 导入（不包含已配对电脑令牌）；点播支持按片名记忆片头片尾并自动跳过，进入片尾提前准备下一集。安装包 <code>muguangxia-android-0.7.0.apk</code> 约 13.8 MB，arm64-v8a，支持 Android 7.0 及以上，可从旧版直接覆盖安装。</p>
         </div>
       </div>
       <div class="start-note reveal">
@@ -738,11 +776,12 @@
           <img src="assets/icon.svg" alt="" width="56" height="56">
           <div>
             <h2>一个入口，<br class="cta-break">聚合你自己的所有片源。</h2>
-            <p>幕光匣 v0.1.10 · Windows 10 / 11 x64 · 免费开源 MIT</p>
+            <p>桌面版 v0.1.10 · Windows 10 / 11 x64 · 安卓手机版 v0.7.0 · 免费开源 MIT</p>
           </div>
         </div>
         <div class="cta-actions">
           <a class="btn btn-primary" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.10/muguangxia-setup-0.1.10-amd64.exe" target="_blank" rel="noopener">从 Gitee 下载最新版</a>
+          <a class="btn btn-ghost" href="https://gitee.com/MrZhaoik/muguangxia/releases/download/v0.1.10/muguangxia-android-0.7.0.apk" target="_blank" rel="noopener">下载安卓手机版</a>
           <a class="btn btn-ghost" href="https://github.com/20200505-1/muguangxia/releases/latest" target="_blank" rel="noopener">GitHub 备用下载</a>
         </div>
       </div>
